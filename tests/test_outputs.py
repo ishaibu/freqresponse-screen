@@ -36,7 +36,7 @@ def test_dashboard(results):
     assert "#3d2c1e" in html and "#2a1e14" in html            # suite sidebar color
     assert "Frequency response dashboard" in html
     footer = (f"Screening only · FreqResponse-Screen v{__version__} · Developed by Shaibu "
-              "Ibrahim, P.E. · Cite: see the repository&#x27;s CITATION.cff · GPL-3.0-or-later")
+              "Ibrahim, P.E. · Cite: doi:10.5281/zenodo.24898826 · GPL-3.0-or-later")
     assert footer in html
     assert "ShaiLearning" not in html and "shailearning" not in html.lower()
     assert "prefers-reduced-motion" in html and "@media print" in html

@@ -6,8 +6,16 @@ authors:
   - family-names: Ibrahim
     given-names: Shaibu
     orcid: "https://orcid.org/0009-0009-5942-9702"
-version: 0.1.0
+version: 0.1.1
 date-released: "2026-12-06"
+doi: 10.5281/zenodo.24898826
+identifiers:
+  - type: doi
+    value: 10.5281/zenodo.24898826
+    description: "Software, all versions (Zenodo)"
+  - type: doi
+    value: 10.5281/zenodo.24898827
+    description: "Software, version 0.1.0 (Zenodo)"
 license: GPL-3.0-or-later
 repository-code: "https://github.com/ishaibu/freqresponse-screen"
 keywords:

@@ -1,5 +1,12 @@
 # FreqResponse-Screen
 
+[![tests](https://github.com/ishaibu/freqresponse-screen/actions/workflows/tests.yml/badge.svg)](https://github.com/ishaibu/freqresponse-screen/actions/workflows/tests.yml)
+[![PyPI](https://img.shields.io/pypi/v/freqresponse-screen?cacheSeconds=3600)](https://pypi.org/project/freqresponse-screen/)
+[![Python](https://img.shields.io/badge/python-3.11%2B-blue)](https://pypi.org/project/freqresponse-screen/)
+[![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-green)](https://github.com/ishaibu/freqresponse-screen/blob/main/LICENSE)
+[![Interactive demo](https://img.shields.io/badge/demo-open%20in%20browser-0a9396)](https://ishaibu.github.io/freqresponse-screen/demo/)
+[![Software DOI](https://img.shields.io/badge/software%20DOI-10.5281%2Fzenodo.24898826-blue)](https://doi.org/10.5281/zenodo.24898826)
+
 **How much frequency margin is left as inverter-based resources replace synchronous generators?**
 
 FreqResponse-Screen is an open-source frequency response screening tool. After a
@@ -264,10 +271,17 @@ The dashboard's Validation view shows the same checks for the main event.
 | UFLS | Underfrequency load shedding |
 | WECC | Western Electricity Coordinating Council |
 
-## Citation
+## How to cite
 
-If you use FreqResponse-Screen, please cite it using the metadata in
-[`CITATION.cff`](CITATION.cff).
+If you use FreqResponse-Screen, please cite it:
+
+> Ibrahim, S. (2026). *FreqResponse-Screen: frequency response screening as
+> inverter-based resources replace synchronous generators* (Version 0.1.1) [Computer
+> software]. Zenodo. https://doi.org/10.5281/zenodo.24898826
+
+This DOI always points to the latest version; each version also has its own DOI on its
+Zenodo page. GitHub's "Cite this repository" button (from
+[`CITATION.cff`](CITATION.cff)) gives APA and BibTeX.
 
 ## Acknowledgments
 
@@ -280,6 +294,6 @@ with IBR-FaultScreen by the same author.
 
 ## License
 
-GPL-3.0-or-later. See [`LICENSE`](LICENSE).
+GPL-3.0-or-later. See [`LICENSE`](https://github.com/ishaibu/freqresponse-screen/blob/main/LICENSE).
 
 Developed by Shaibu Ibrahim, P.E.

@@ -17,8 +17,8 @@ from .netmap import render_svg
 TOOL = "FreqResponse-Screen"
 TAGLINE = "Frequency response dashboard"
 LICENSE = "GPL-3.0-or-later"
-#: Until a Zenodo DOI exists the footer points to CITATION.cff.
-CITE = "Cite: see the repository's CITATION.cff"
+#: Zenodo DOI for all versions (always resolves to the latest).
+CITE = "Cite: doi:10.5281/zenodo.24898826"
 
 CSS = r"""
 :root{--bg:#fff;--fg:#1d2939;--muted:#667085;--line:#e4e7ec;--card:#f8f9fb;--page:#eef1f4;
