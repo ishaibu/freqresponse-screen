@@ -1,0 +1,173 @@
+"""Command line: freqresponse-screen run | render."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import os
+import sys
+
+from . import __version__
+
+EPILOG = ("Screening only: results are not a study. Thresholds are generic screening values, "
+          "not any ISO, RTO, utility or regional UFLS criteria.")
+
+
+def _settings(args):
+    import yaml
+
+    from .settings import Settings
+    data = {}
+    if args.settings:
+        with open(args.settings, encoding="utf-8") as fh:
+            data = yaml.safe_load(fh) or {}
+    s = Settings.from_dict(data)
+    m, c = s.model, s.criteria
+    for name, attr, obj in (("h39", "h39_mode", m), ("ibr_support", "ibr_support", m),
+                            ("load_model", "load_model", m), ("gov_deadband", "gov_deadband_hz", m),
+                            ("ibr_droop", "ibr_droop_pct", m), ("ibr_headroom", "ibr_headroom", m),
+                            ("t_end", "t_end_s", m), ("ufls", "ufls_first_step_hz", c),
+                            ("overfreq", "overfreq_limit_hz", c)):
+        val = getattr(args, name, None)
+        if val is not None:
+            setattr(obj, attr, val)
+    return s.validate()
+
+
+def _r(x):
+    return round(x, 4) if isinstance(x, float) else x
+
+
+def _write_csv(results, path):
+    head = ["record", "event", "event_bus", "event_mw", "ibr_step", "ibr_share_pct", "ibr_units",
+            "result", "nadir_or_zenith_hz", "time_to_extreme_s", "rocof_hz_s", "settling_hz",
+            "settled", "margin_hz", "ek_mws", "power_step_mw", "sim_status", "notes"]
+    recs = [("main", results["main"])] + [("unit_trip", r) for r in results["unit_trips"]]
+    for sc in results["scans"]:
+        recs += [(f"scan_{sc['kind']}", r) for r in sc["cells"]]
+    with open(path, "w", newline="", encoding="utf-8") as fh:
+        w = csv.writer(fh)
+        w.writerow([f"Screening only - FreqResponse-Screen v{__version__}. Generic thresholds; see report."])
+        w.writerow(head)
+        for kind, r in recs:
+            m = r["metrics"]
+            w.writerow([_r(x) for x in [kind, r["event"]["kind"], r["event"]["bus"], r["event"]["mw"], r["step"],
+                        r["ibr_share_pct"], " ".join(map(str, r["ibr_units"])), m["status"],
+                        m["extreme_hz"], m["t_extreme_s"], m["rocof_hz_s"], m["settle_hz"],
+                        m["settled"], m["margin_hz"], r["ek_mws"], r["dp_step_mw"],
+                        r["status_sim"], " | ".join(m["reasons"])]])
+
+
+def cmd_run(args) -> int:
+    from . import dashboard
+    from .scenario import DEFAULT_IBR_ORDER, Event
+    from .screen import LOAD_TRIP_SIZES, LOSS_SIZES, screen
+
+    settings = _settings(args)
+    if args.event == "gen_trip":
+        event = Event("gen_trip", args.bus or 38)
+    else:
+        if args.mw is None:
+            print("error: --mw is required for gen_loss and load_trip", file=sys.stderr)
+            return 2
+        event = Event(args.event, args.bus or (16 if args.event == "gen_loss" else 20), args.mw)
+    order = tuple(int(x) for x in args.ibr_order.split(",")) if args.ibr_order else DEFAULT_IBR_ORDER
+
+    def progress(i, n):
+        if not args.quiet:
+            print(f"\r  simulations: {i}/{n}", end="", file=sys.stderr, flush=True)
+
+    if not args.quiet:
+        print(f"FreqResponse-Screen v{__version__}: {event.label()}, IBR step {args.ibr_step}",
+              file=sys.stderr)
+    results = screen(settings, main_event=event, main_step=args.ibr_step, order=order,
+                     scans=not args.no_scan, jobs=args.jobs, progress=progress,
+                     loss_sizes=tuple(args.loss_sizes) if args.loss_sizes else LOSS_SIZES,
+                     trip_sizes=tuple(args.trip_sizes) if args.trip_sizes else LOAD_TRIP_SIZES)
+    if not args.quiet:
+        print(file=sys.stderr)
+    out = args.out
+    with open(out, "w", encoding="utf-8") as fh:
+        fh.write(dashboard.render(results))
+    if args.json:
+        with open(args.json, "w", encoding="utf-8") as fh:
+            json.dump(results, fh)
+    if args.csv:
+        _write_csv(results, args.csv)
+    m = results["main"]["metrics"]
+    if m["extreme_hz"] is None:
+        print(f"{results['main']['event']['label']}: {m['status'].upper()} ({m['reasons'][0]})")
+    else:
+        print(f"{results['main']['event']['label']}: {m['status'].upper()} "
+              f"(extreme {m['extreme_hz']:.3f} Hz, RoCoF {m['rocof_hz_s']:.3f} Hz/s, "
+              f"margin {m['margin_hz']:+.3f} Hz)")
+    print(f"Dashboard written to {os.path.abspath(out)}")
+    return 0
+
+
+def cmd_render(args) -> int:
+    from . import dashboard
+    with open(args.results, encoding="utf-8") as fh:
+        results = json.load(fh)
+    with open(args.out, "w", encoding="utf-8") as fh:
+        fh.write(dashboard.render(results))
+    print(f"Dashboard written to {os.path.abspath(args.out)}")
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="freqresponse-screen", epilog=EPILOG,
+                                description="Frequency response screening on the IEEE 39-bus case.")
+    p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    r = sub.add_parser("run", help="simulate and write the dashboard", epilog=EPILOG)
+    r.add_argument("--event", choices=("gen_trip", "gen_loss", "load_trip"), default="gen_trip",
+                   help="main event (default gen_trip)")
+    r.add_argument("--bus", type=int, help="unit bus for gen_trip (30-38, default 38); "
+                   "event bus for gen_loss (default 16) or load_trip (default 20)")
+    r.add_argument("--mw", type=float, help="event size for gen_loss and load_trip, MW")
+    r.add_argument("--ibr-step", type=int, default=0,
+                   help="units replaced by IBRs for the main event and unit trips (0-9)")
+    r.add_argument("--ibr-order", help="replacement order, e.g. 30,31,32,33,34,35,36,37,38")
+    r.add_argument("--ibr-support", choices=("none", "droop"))
+    r.add_argument("--ibr-droop", type=float, help="IBR droop, %% (default 5)")
+    r.add_argument("--ibr-headroom", type=float, help="IBR upward headroom, fraction of rating (default 0.10)")
+    r.add_argument("--h39", choices=("standalone", "as_published"), help="generator 39 inertia mode")
+    r.add_argument("--load-model", choices=("constant_current", "constant_impedance"))
+    r.add_argument("--gov-deadband", type=float, help="governor deadband, Hz (default 0)")
+    r.add_argument("--ufls", type=float, help="first UFLS step, Hz (default 59.5)")
+    r.add_argument("--overfreq", type=float, help="over-frequency limit, Hz (default 60.5)")
+    r.add_argument("--t-end", type=float, help="simulated time, s (default 20)")
+    r.add_argument("--settings", help="YAML file with 'criteria' and 'model' sections")
+    r.add_argument("--no-scan", action="store_true", help="skip the two heat-map scans")
+    r.add_argument("--loss-sizes", type=float, nargs="+", help="generation-loss scan sizes, MW")
+    r.add_argument("--trip-sizes", type=float, nargs="+", help="load-trip scan sizes, MW")
+    r.add_argument("--jobs", type=int, default=1,
+                   help="parallel simulations (default 1). Each uses about 0.3-0.5 GB of memory; "
+                        "about half your processor count is a good start")
+    r.add_argument("--out", default="freqresponse_report.html", help="dashboard file")
+    r.add_argument("--json", help="also save all results as JSON")
+    r.add_argument("--csv", help="also save all results as CSV")
+    r.add_argument("--quiet", action="store_true")
+    r.set_defaults(func=cmd_run)
+
+    d = sub.add_parser("render", help="rebuild the dashboard from a saved JSON result")
+    d.add_argument("results")
+    d.add_argument("--out", default="freqresponse_report.html")
+    d.set_defaults(func=cmd_render)
+    return p
+
+
+def main(argv=None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        return args.func(args)
+    except ValueError as err:
+        print(f"error: {err}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

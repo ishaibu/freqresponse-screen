@@ -1,0 +1,126 @@
+"""Screening criteria and model settings.
+
+Every default here is a generic screening value chosen for this tool. None of
+them is the criterion of any ISO, RTO, utility, or regional underfrequency load
+shedding (UFLS) program. Users can override all of them, and every report
+prints the values it used.
+"""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field, fields
+
+#: Machine models whose units can be tripped or replaced.
+SYNC_MODEL = "GENROU"
+
+#: Inertia handling for generator 39 (the equivalent of the external system).
+H39_MODES = ("standalone", "as_published")
+
+#: IBR frequency support options in v0.1.
+IBR_SUPPORT = ("none", "droop")
+
+#: Load models for the time-domain simulation (active power part).
+LOAD_MODELS = ("constant_current", "constant_impedance")
+
+
+@dataclass
+class Criteria:
+    """Screening thresholds (Hz, Hz/s). Generic values, user-editable."""
+
+    f_nominal_hz: float = 60.0
+    #: First UFLS step. Margin = nadir - this value.
+    ufls_first_step_hz: float = 59.5
+    #: Over-frequency level to watch. Margin = this value - zenith.
+    overfreq_limit_hz: float = 60.5
+    #: A margin below this (but still positive) is "watch" instead of "OK".
+    margin_watch_hz: float = 0.2
+    #: RoCoF bands (absolute value), measured over `rocof_window_s`.
+    rocof_watch_hz_s: float = 0.5
+    rocof_flag_hz_s: float = 1.0
+    rocof_window_s: float = 0.5
+
+    def validate(self) -> None:
+        f0 = self.f_nominal_hz
+        if not (0 < self.ufls_first_step_hz < f0 < self.overfreq_limit_hz):
+            raise ValueError("need 0 < UFLS first step < nominal < over-frequency limit")
+        if self.margin_watch_hz < 0:
+            raise ValueError("margin watch band must be zero or positive")
+        if not (0 < self.rocof_watch_hz_s <= self.rocof_flag_hz_s):
+            raise ValueError("need 0 < RoCoF watch <= RoCoF flag")
+        if not (0.02 <= self.rocof_window_s <= 2.0):
+            raise ValueError("RoCoF window must be between 0.02 s and 2 s")
+
+
+@dataclass
+class ModelSettings:
+    """How the test case is modeled. Each choice is printed on the report."""
+
+    #: "standalone": generator 39's inertia constant is set to the MVA-weighted
+    #: average of the other units (the case behaves as an isolated area).
+    #: "as_published": the case's own value (H = 50 s on 1,199 MVA), which makes
+    #: the area behave as if tied to a much larger system.
+    h39_mode: str = "standalone"
+    load_model: str = "constant_current"
+    #: Governor deadband, Hz (0 = the published governors, no deadband).
+    gov_deadband_hz: float = 0.0
+    ibr_support: str = "none"
+    #: IBR droop, % (5 % = full output change for a 5 % frequency change).
+    ibr_droop_pct: float = 5.0
+    ibr_deadband_hz: float = 0.036
+    #: Upward headroom of an IBR in droop mode, as a fraction of its rating
+    #: (curtailed output). 0 means it can only reduce output (over-frequency).
+    ibr_headroom: float = 0.10
+    #: Simulated time (s) and the time the event is applied (s).
+    t_end_s: float = 20.0
+    t_event_s: float = 1.0
+    #: Integration step (s); one cycle at 60 Hz.
+    step_s: float = 1 / 60
+
+    def validate(self) -> None:
+        if self.h39_mode not in H39_MODES:
+            raise ValueError(f"h39_mode must be one of {H39_MODES}")
+        if self.load_model not in LOAD_MODELS:
+            raise ValueError(f"load_model must be one of {LOAD_MODELS}")
+        if self.ibr_support not in IBR_SUPPORT:
+            raise ValueError(f"ibr_support must be one of {IBR_SUPPORT}")
+        if not (0 <= self.gov_deadband_hz <= 0.5):
+            raise ValueError("governor deadband must be between 0 and 0.5 Hz")
+        if not (1.0 <= self.ibr_droop_pct <= 20.0):
+            raise ValueError("IBR droop must be between 1 % and 20 %")
+        if not (0 <= self.ibr_deadband_hz <= 0.5):
+            raise ValueError("IBR deadband must be between 0 and 0.5 Hz")
+        if not (0 <= self.ibr_headroom < 0.9):
+            raise ValueError("IBR headroom must be between 0 and 0.9")
+        if not (self.t_event_s > 0 and self.t_end_s >= self.t_event_s + 5):
+            raise ValueError("need event time > 0 and at least 5 s simulated after the event")
+
+
+@dataclass
+class Settings:
+    criteria: Criteria = field(default_factory=Criteria)
+    model: ModelSettings = field(default_factory=ModelSettings)
+
+    def validate(self) -> "Settings":
+        self.criteria.validate()
+        self.model.validate()
+        return self
+
+    def to_dict(self) -> dict:
+        return {"criteria": asdict(self.criteria), "model": asdict(self.model)}
+
+    @classmethod
+    def from_dict(cls, data: dict | None) -> "Settings":
+        data = data or {}
+        unknown = set(data) - {"criteria", "model"}
+        if unknown:
+            raise ValueError(f"unknown settings section(s): {sorted(unknown)}")
+        out = cls()
+        for section, obj in (("criteria", out.criteria), ("model", out.model)):
+            vals = data.get(section) or {}
+            names = {f.name for f in fields(obj)}
+            bad = set(vals) - names
+            if bad:
+                raise ValueError(f"unknown {section} setting(s): {sorted(bad)}")
+            for k, v in vals.items():
+                setattr(obj, k, type(getattr(obj, k))(v))
+        return out.validate()

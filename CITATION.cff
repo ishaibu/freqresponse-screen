@@ -1,0 +1,30 @@
+cff-version: 1.2.0
+message: "If you use FreqResponse-Screen, please cite it as below."
+title: "FreqResponse-Screen: frequency response screening as inverter-based resources replace synchronous generators"
+type: software
+authors:
+  - family-names: Ibrahim
+    given-names: Shaibu
+    orcid: "https://orcid.org/0009-0009-5942-9702"
+version: 0.1.0
+date-released: "2026-12-06"
+license: GPL-3.0-or-later
+repository-code: "https://github.com/ishaibu/freqresponse-screen"
+keywords:
+  - power systems
+  - frequency response
+  - inertia
+  - rate of change of frequency
+  - underfrequency load shedding
+  - inverter-based resources
+  - screening
+abstract: >-
+  FreqResponse-Screen is an open-source frequency response screening tool. It
+  simulates sudden losses of generation and load on the IEEE 39-bus system with
+  ANDES and reports the frequency nadir or zenith, rate of change of frequency
+  (RoCoF), settling frequency and margin to underfrequency load shedding (UFLS) and
+  over-frequency thresholds as inverter-based resources (IBRs) replace synchronous
+  generators. Heat maps of event size against IBR share, IBR droop options and
+  independent hand-calculation checks are shown in an interactive dashboard. It
+  supports screening, comparison of options and teaching; it does not replace
+  detailed frequency studies.

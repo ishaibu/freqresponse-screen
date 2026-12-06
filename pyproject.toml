@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "freqresponse-screen"
+version = "0.1.0"
+description = "Frequency response screening for the IEEE 39-bus system: frequency nadir, rate of change of frequency (RoCoF) and underfrequency load shedding (UFLS) margin as inverter-based resources (IBRs) replace synchronous generators. ANDES simulation, interactive dashboard."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
+authors = [{ name = "Shaibu Ibrahim" }]
+keywords = ["power systems", "frequency response", "inertia", "rate of change of frequency", "underfrequency load shedding", "inverter-based resources", "screening"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering",
+]
+dependencies = [
+    "andes>=2.0,<3",
+    "numpy>=1.24",
+    "pandas>=2.0,<4",
+    "pyyaml>=6",
+    "scipy>=1.10",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.urls]
+Repository = "https://github.com/ishaibu/freqresponse-screen"
+
+[project.scripts]
+freqresponse-screen = "freqresponse_screen.cli:main"
+
+[tool.setuptools.package-data]
+freqresponse_screen = ["data/*.yaml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

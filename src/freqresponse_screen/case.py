@@ -1,0 +1,324 @@
+"""Build the IEEE 39-bus case in ANDES for one frequency-response scenario.
+
+The case is edited as tables (one pandas DataFrame per ANDES model) and then
+loaded into ANDES. Replacing a unit removes the machine and every control
+attached to it (governor, exciter, stabilizer), the same approach as
+IBR-FaultScreen.
+"""
+
+from __future__ import annotations
+
+import functools
+import os
+import tempfile
+
+import andes
+import pandas as pd
+
+from .scenario import UNIT_BUSES, Event, Scenario
+from .settings import SYNC_MODEL, ModelSettings
+
+CASE_FILE = "ieee39/ieee39_full.xlsx"
+#: REGCA1 + REECA1 + REPCA1 parameters are copied from this ANDES example case.
+IBR_TEMPLATE_CASE = "ieee14/ieee14_solar.xlsx"
+DROOP_KPG = 0.5
+DROOP_KIG = 1.5
+EVENT_SHEETS = ("Toggler", "Toggle", "Alter", "Fault")
+SLACK_BUS = 39
+BASE_MVA = 100.0
+
+#: Changes to the ANDES example IBR parameters, applied to every IBR.
+#: Frequency-control fields are set separately from the model settings.
+IBR_OVERRIDES = {
+    # Plant voltage control: WECC MVWG Solar PV Plant Modeling and Validation
+    # Guideline (Dec 2019), example model invocation (illustrative values).
+    "REPCA1": {"Kp": 18.0, "Ki": 5.0, "Tfltr": 0.02, "Tfv": 0.05, "Tft": 0.0,
+               "Vfrz": 0.0, "Kc": 0.02, "emax": 0.5, "emin": -0.5,
+               "dbd1": 0.0, "dbd2": 0.0, "Qmax": 0.575, "Qmin": -0.575,
+               # frequency path: no extra limit on the droop term
+               "femax": 99.0, "femin": -99.0},
+}
+
+
+@functools.lru_cache(maxsize=1)
+def _read_case() -> dict:
+    sheets = pd.read_excel(andes.get_case(CASE_FILE), sheet_name=None)
+    return {k: v for k, v in sheets.items() if k != "Summary" and not k.startswith("_")}
+
+
+def read_case() -> dict[str, pd.DataFrame]:
+    """The IEEE 39-bus tables as shipped with ANDES (a fresh, editable copy)."""
+    return {k: v.copy() for k, v in _read_case().items()}
+
+
+@functools.lru_cache(maxsize=1)
+def _ibr_template() -> dict:
+    t = pd.read_excel(andes.get_case(IBR_TEMPLATE_CASE), sheet_name=None)
+    rows = {k: t[k].drop(columns="uid", errors="ignore").iloc[0].to_dict()
+            for k in ("REGCA1", "REECA1", "REPCA1")}
+    for model, vals in IBR_OVERRIDES.items():
+        rows[model].update(vals)
+    return rows
+
+
+def remove_events(sheets) -> list[str]:
+    """Drop every event already in the case (the shipped case trips generator 1
+    at 12 s); a scenario holds only the event it defines."""
+    removed = []
+    for name in EVENT_SHEETS:
+        df = sheets.pop(name, None)
+        if df is not None and not df.empty:
+            removed += df["idx"].astype(str).tolist()
+    return removed
+
+
+def unit_row(sheets, bus: int) -> pd.Series:
+    df = sheets[SYNC_MODEL]
+    hit = df[df["bus"].astype(int) == int(bus)]
+    if hit.empty:
+        raise ValueError(f"no synchronous machine at bus {bus}")
+    return hit.iloc[0]
+
+
+def unit_dispatch_mw(sheets, bus: int) -> float:
+    """Active power of the generator at `bus` from the case data (PV p0), MW."""
+    pv = sheets["PV"]
+    hit = pv[pv["bus"].astype(int) == int(bus)]
+    if hit.empty:
+        raise ValueError(f"bus {bus} has no PV generator")
+    return float(hit.iloc[0]["p0"]) * BASE_MVA
+
+
+def fleet_average_h(sheets, exclude_bus: int = SLACK_BUS) -> float:
+    """MVA-weighted average inertia constant H (s, machine base) of the units
+    other than `exclude_bus`. H = M / 2 (ANDES stores M = 2H on machine base)."""
+    df = sheets[SYNC_MODEL]
+    df = df[df["bus"].astype(int) != exclude_bus]
+    sn = df["Sn"].astype(float)
+    h = df["M"].astype(float) / 2.0
+    return float((h * sn).sum() / sn.sum())
+
+
+def set_h39(sheets, mode: str) -> float:
+    """Apply the generator 39 inertia mode. Returns H (s, machine base) used."""
+    df = sheets[SYNC_MODEL]
+    sel = df["bus"].astype(int) == SLACK_BUS
+    if mode == "as_published":
+        return float(df.loc[sel, "M"].iloc[0]) / 2.0
+    h = fleet_average_h(sheets)
+    df.loc[sel, "M"] = 2.0 * h
+    return h
+
+
+def add_governor_deadband(sheets, deadband_hz: float, f0: float = 60.0) -> int:
+    """Switch the TGOV1N governors to TGOV1NDB with a symmetric deadband.
+
+    Same parameters; dbL/dbU are in per unit of speed. Returns the number of
+    governors changed."""
+    if deadband_hz <= 0 or "TGOV1N" not in sheets:
+        return 0
+    gov = sheets.pop("TGOV1N").copy()
+    db = deadband_hz / f0
+    gov["dbL"] = -db
+    gov["dbU"] = db
+    sheets["TGOV1NDB"] = gov
+    return len(gov)
+
+
+def _drop_linked(sheets, column, ids):
+    dropped, ids = [], {str(i) for i in ids}
+    for name, df in list(sheets.items()):
+        if column in df.columns:
+            hit = df[column].astype(str).isin(ids)
+            if hit.any():
+                dropped += df.loc[hit, "idx"].astype(str).tolist()
+                sheets[name] = df[~hit]
+    return dropped
+
+
+def _step_up_branch(sheets, bus):
+    lines = sheets["Line"]
+    at_bus = lines[(lines["bus1"] == bus) | (lines["bus2"] == bus)]
+    if at_bus.empty:
+        raise ValueError(f"bus {bus} has no branch for plant control")
+    xf = at_bus[at_bus["trans"] == 1] if "trans" in at_bus.columns else at_bus.iloc[0:0]
+    return (xf if len(xf) == 1 else at_bus).iloc[0]["idx"]
+
+
+def _busfreq_at(sheets, bus):
+    bf = sheets.get("BusFreq")
+    if bf is None:
+        return None
+    hit = bf[bf["bus"].astype(int) == int(bus)]
+    return None if hit.empty else hit.iloc[0]["idx"]
+
+
+def ibr_tag(bus: int) -> str:
+    return f"IBR_{int(bus)}"
+
+
+def replace_with_ibr(sheets, bus: int, model: ModelSettings, f0: float = 60.0) -> dict:
+    """Replace the synchronous unit at `bus` with an IBR (REGCA1 + REECA1 + REPCA1).
+
+    The IBR keeps the unit's MVA rating and active-power dispatch. In droop mode
+    its output limit (PMAX, per unit of its rating) is set so it has
+    `ibr_headroom` of its rating available above the dispatch.
+    """
+    bus = int(bus)
+    if bus not in UNIT_BUSES:
+        raise ValueError(f"bus {bus} is not a replaceable unit")
+    m = unit_row(sheets, bus)
+    syn, sn, gen = str(m["idx"]), float(m["Sn"]), m["gen"]
+    p_pu_own = unit_dispatch_mw(sheets, bus) / sn
+    branch = _step_up_branch(sheets, bus)
+
+    sheets[SYNC_MODEL] = sheets[SYNC_MODEL][sheets[SYNC_MODEL]["idx"].astype(str) != syn]
+    controls = _drop_linked(sheets, "syn", [syn])
+    controls += _drop_linked(sheets, "avr", controls)
+
+    tag, t = ibr_tag(bus), _ibr_template()
+    droop = model.ibr_support == "droop"
+    pmax = min(1.0, p_pu_own + model.ibr_headroom) if droop else 1.0
+    kdroop = 100.0 / model.ibr_droop_pct * sn / BASE_MVA
+    rows = {
+        "REGCA1": {**t["REGCA1"], "idx": f"REG_{tag}", "name": f"REG_{tag}",
+                   "bus": bus, "gen": gen, "Sn": sn, "Iolim": -1.0},
+        "REECA1": {**t["REECA1"], "idx": f"REE_{tag}", "name": f"REE_{tag}",
+                   "reg": f"REG_{tag}", "Imax": 1.0, "PMIN": 0.0, "PMAX": pmax,
+                   **{f"I{c}{k}": 1.0 for c in "qp" for k in "1234"}},
+        "REPCA1": {**t["REPCA1"], "idx": f"REP_{tag}", "name": f"REP_{tag}",
+                   "ree": f"REE_{tag}", "line": branch, "busr": bus,
+                   "Fflag": 1 if droop else 0,
+                   # Plant power loop closed on the measured branch power so the
+                   # droop settles (PLflag = 1). Gains are generic: closed-loop
+                   # time constant (1 + Kpg) / Kig = 1 s.
+                   "PLflag": 1 if droop else 0, "Kpg": DROOP_KPG, "Kig": DROOP_KIG,
+                   # ANDES applies Ddn/Dup on the system base (found in testing:
+                   # the response was Sn/100 times too small on the IBR's own
+                   # base), so the per-unit droop gain is scaled by Sn / 100 MVA.
+                   "Ddn": kdroop, "Dup": kdroop,
+                   "fdbd1": -model.ibr_deadband_hz / f0, "fdbd2": model.ibr_deadband_hz / f0},
+    }
+    bf = _busfreq_at(sheets, bus)
+    if bf is not None:
+        rows["REPCA1"]["busf"] = bf
+    for name, row in rows.items():
+        new = pd.DataFrame([row])
+        sheets[name] = new if name not in sheets else pd.concat([sheets[name], new],
+                                                                ignore_index=True)
+    return {"bus": bus, "mva": sn, "mw": p_pu_own * sn, "pmax_pu": pmax,
+            "removed": [syn] + controls}
+
+
+def bus_vn(sheets, bus: int) -> float:
+    b = sheets["Bus"]
+    hit = b[b["idx"].astype(int) == int(bus)]
+    if hit.empty:
+        raise ValueError(f"bus {bus} does not exist")
+    return float(hit.iloc[0]["Vn"])
+
+
+EVENT_LOAD = "EVENT_LOAD"
+
+
+def add_event_load(sheets, event: Event) -> None:
+    """Sized events: an extra PQ load at the event bus (unity power factor).
+
+    gen_loss: the load starts out of service and is switched on at the event.
+    load_trip: the load is served in the pre-event power flow (the slack,
+    generator 39, supplies it) and is switched off at the event."""
+    if event.kind == "gen_trip":
+        return
+    row = {"idx": EVENT_LOAD, "u": 1 if event.kind == "load_trip" else 0,
+           "name": EVENT_LOAD, "bus": int(event.bus), "Vn": bus_vn(sheets, event.bus),
+           "p0": float(event.mw) / BASE_MVA, "q0": 0.0}
+    sheets["PQ"] = pd.concat([sheets["PQ"], pd.DataFrame([row])], ignore_index=True)
+
+
+def event_toggles(sheets, event: Event, ibr_units) -> list[tuple[str, str]]:
+    """(model, device idx) pairs switched at the event time."""
+    if event.kind != "gen_trip":
+        return [("PQ", EVENT_LOAD)]
+    bus = int(event.bus)
+    if bus in ibr_units:
+        tag = ibr_tag(bus)
+        return [("REPCA1", f"REP_{tag}"), ("REECA1", f"REE_{tag}"), ("REGCA1", f"REG_{tag}")]
+    syn = str(unit_row(sheets, bus)["idx"])
+    pairs = [(SYNC_MODEL, syn)]
+    ctrl = []
+    for name, df in sheets.items():
+        if "syn" in df.columns:
+            for i in df.loc[df["syn"].astype(str) == syn, "idx"].astype(str):
+                pairs.append((name, i))
+                ctrl.append(i)
+    for name, df in sheets.items():
+        if "avr" in df.columns:
+            for i in df.loc[df["avr"].astype(str).isin(ctrl), "idx"].astype(str):
+                pairs.append((name, i))
+    return pairs
+
+
+def max_load_trip_mw(sheets) -> float:
+    """Largest load-trip size the case can serve before the event.
+
+    The large load is supplied by generator 39 (the slack) in the pre-event
+    power flow; its governor must stay below its valve limit (VMAX, per unit of
+    its rating) with 2 % margin. About 610 MW for the shipped case."""
+    slack_mw = float(sheets["Slack"]["p0"].iloc[0]) * BASE_MVA
+    g = unit_row(sheets, SLACK_BUS)
+    gov = sheets["TGOV1N"] if "TGOV1N" in sheets else sheets["TGOV1NDB"]
+    vmax = float(gov.loc[gov["syn"].astype(str) == str(g["idx"]), "VMAX"].iloc[0])
+    return 0.98 * vmax * float(g["Sn"]) - slack_mw
+
+
+def check_load_trip_size(sheets, mw) -> None:
+    cap = max_load_trip_mw(sheets)
+    if mw > cap:
+        raise ValueError(f"load_trip: {mw:,.0f} MW is more than generator 39 can supply before "
+                         f"the event in this case (about {cap:,.0f} MW)")
+
+
+def load_config(model: ModelSettings) -> list[str]:
+    if model.load_model == "constant_current":
+        return ["PQ.p2p=0", "PQ.p2i=1", "PQ.p2z=0", "PQ.q2q=0", "PQ.q2i=0", "PQ.q2z=1"]
+    return ["PQ.p2p=0", "PQ.p2i=0", "PQ.p2z=1", "PQ.q2q=0", "PQ.q2i=0", "PQ.q2z=1"]
+
+
+def prepare_tables(scenario: Scenario, model: ModelSettings, f0: float = 60.0):
+    """All table edits for a scenario. Returns (sheets, info)."""
+    sheets = read_case()
+    info = {"removed_events": remove_events(sheets)}
+    info["h39_s"] = set_h39(sheets, model.h39_mode)
+    info["h_fleet_avg_s"] = fleet_average_h(sheets)
+    info["dispatch_mw"] = {b: unit_dispatch_mw(sheets, b) for b in UNIT_BUSES}
+    if scenario.event.kind == "gen_trip":
+        info["event_mw"] = info["dispatch_mw"][int(scenario.event.bus)]
+    else:
+        info["event_mw"] = float(scenario.event.mw)
+    if scenario.event.kind == "load_trip":
+        check_load_trip_size(sheets, scenario.event.mw)
+    info["governors_with_deadband"] = add_governor_deadband(sheets, model.gov_deadband_hz, f0)
+    info["ibrs"] = [replace_with_ibr(sheets, b, model, f0) for b in scenario.ibr_units]
+    add_event_load(sheets, scenario.event)
+    info["toggles"] = event_toggles(sheets, scenario.event, scenario.ibr_units)
+    return sheets, info
+
+
+def build_system(sheets, toggles, model: ModelSettings):
+    """Load the tables into ANDES, add the event toggles, set up, run the power flow."""
+    fd, path = tempfile.mkstemp(suffix=".xlsx")
+    os.close(fd)
+    try:
+        with pd.ExcelWriter(path) as writer:
+            for name, df in sheets.items():
+                df.to_excel(writer, sheet_name=name, index=False)
+        system = andes.load(path, no_output=True, default_config=True, setup=False,
+                            config_option=load_config(model))
+    finally:
+        os.remove(path)
+    for i, (mdl, dev) in enumerate(toggles):
+        system.add("Toggle", {"idx": f"EVT_{i + 1}", "model": mdl, "dev": dev,
+                              "t": model.t_event_s})
+    system.setup()
+    system.PFlow.run()
+    return system

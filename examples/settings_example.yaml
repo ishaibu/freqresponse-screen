@@ -1,0 +1,19 @@
+# FreqResponse-Screen settings file. Every value is optional; omitted values keep
+# their defaults. The thresholds below are generic screening values, not the
+# criteria of any ISO, RTO, utility or regional UFLS program.
+criteria:
+  ufls_first_step_hz: 59.5     # margin = nadir - this value
+  overfreq_limit_hz: 60.5      # margin = this value - zenith
+  margin_watch_hz: 0.2         # a positive margin below this is "watch"
+  rocof_watch_hz_s: 0.5
+  rocof_flag_hz_s: 1.0
+  rocof_window_s: 0.5
+model:
+  h39_mode: standalone         # or as_published
+  load_model: constant_current # or constant_impedance
+  gov_deadband_hz: 0.0         # e.g. 0.036
+  ibr_support: none            # or droop
+  ibr_droop_pct: 5.0
+  ibr_deadband_hz: 0.036
+  ibr_headroom: 0.10           # fraction of IBR rating available upward (droop mode)
+  t_end_s: 20.0
