@@ -1,0 +1,47 @@
+name: release
+
+# Publishes to PyPI with Trusted Publishing (no API token).
+# Publishing a GitHub release -> builds, checks the package installs and runs,
+# then uploads to PyPI through the GitHub environment "pypi".
+# The workflow file name (release.yml) and the environment name (pypi) must match
+# the trusted publisher set up on PyPI.
+
+on:
+  release:
+    types: [published]
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Build
+        run: |
+          python -m pip install --upgrade build twine
+          python -m build
+          python -m twine check dist/*
+      - name: Check the built package installs and runs
+        run: |
+          python -m pip install dist/*.whl
+          freqresponse-screen --version
+          freqresponse-screen run --no-scan --quiet --out smoke.html
+      - uses: actions/upload-artifact@v6
+        with:
+          name: dist
+          path: dist/
+
+  publish-pypi:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1

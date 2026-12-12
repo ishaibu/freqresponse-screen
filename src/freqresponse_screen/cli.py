@@ -28,6 +28,10 @@ def _settings(args):
                             ("load_model", "load_model", m), ("gov_deadband", "gov_deadband_hz", m),
                             ("ibr_droop", "ibr_droop_pct", m), ("ibr_headroom", "ibr_headroom", m),
                             ("t_end", "t_end_s", m), ("ufls", "ufls_first_step_hz", c),
+                            ("gov_headroom", "gov_headroom", m), ("load_damping", "load_damping", m),
+                            ("ffr_mw", "ffr_mw", m), ("ffr_bus", "ffr_bus", m),
+                            ("ffr_trigger", "ffr_trigger_hz", m), ("ffr_delay", "ffr_delay_s", m),
+                            ("ffr_ramp", "ffr_ramp_s", m),
                             ("overfreq", "overfreq_limit_hz", c)):
         val = getattr(args, name, None)
         if val is not None:
@@ -137,6 +141,15 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--h39", choices=("standalone", "as_published"), help="generator 39 inertia mode")
     r.add_argument("--load-model", choices=("constant_current", "constant_impedance"))
     r.add_argument("--gov-deadband", type=float, help="governor deadband, Hz (default 0)")
+    r.add_argument("--gov-headroom", type=float,
+                   help="governor headroom, fraction of rating above pre-event output (default: as published)")
+    r.add_argument("--load-damping", type=float,
+                   help="load frequency damping, %% load per %% frequency (default 0)")
+    r.add_argument("--ffr-mw", type=float, help="fast frequency response battery size, MW (default 0 = off)")
+    r.add_argument("--ffr-bus", type=int, help="FFR battery bus (default 16)")
+    r.add_argument("--ffr-trigger", type=float, help="FFR trigger frequency, Hz (default 59.8)")
+    r.add_argument("--ffr-delay", type=float, help="FFR start delay after the trigger, s (default 0.1)")
+    r.add_argument("--ffr-ramp", type=float, help="FFR ramp to full output, s (default 0.15)")
     r.add_argument("--ufls", type=float, help="first UFLS step, Hz (default 59.5)")
     r.add_argument("--overfreq", type=float, help="over-frequency limit, Hz (default 60.5)")
     r.add_argument("--t-end", type=float, help="simulated time, s (default 20)")

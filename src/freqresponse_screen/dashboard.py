@@ -42,6 +42,7 @@ h1{font-size:18px;margin:0}h2{font-size:16px;margin:0 0 10px}h3{font-size:14px;m
 .nav button:focus-visible,.dbtn:focus-visible,.cell:focus-visible,tr.pick:focus-visible{outline:2px solid var(--mark);outline-offset:-2px}
 .badge{font-size:11px;font-weight:700;border-radius:999px;padding:1px 7px;background:#6b5039;color:#fff;font-variant-numeric:tabular-nums}
 .badge.vw{background:var(--vw)}.badge.wk{background:var(--wk)}.badge:empty{display:none}
+.more{display:none}
 .sfoot{margin-top:auto;padding:14px 18px;font-size:11.5px;color:var(--side-mut);line-height:1.5}
 .main{min-width:0;display:flex;flex-direction:column}
 .dtop{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:3px solid var(--accent)}
@@ -121,6 +122,9 @@ ul.reasons{margin:6px 0 0;padding-left:20px;font-size:14px}
 .htools{display:flex;gap:8px 16px;flex-wrap:wrap;align-items:center;font-size:13px;margin:0 0 10px}
 .htools select{font:inherit;padding:3px 6px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg)}
 .kv td:first-child{color:var(--muted);width:46%}
+.howto{margin-top:10px;font-size:13.5px}.howto summary{cursor:pointer;color:var(--accent);font-weight:600}
+.htrend svg{width:100%;height:auto;display:block}.htrend text{fill:var(--muted);font-size:11.5px}.htrend .grid{stroke:var(--line);stroke-dasharray:2 3}.htrend .fl{fill:none;stroke:var(--accent);stroke-width:2}
+.tgrid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
 .dfoot{padding:8px 22px;font-size:12px;color:var(--muted);background:var(--bg);border-top:1px solid var(--line)}
 .disc{border-left:4px solid var(--wk);background:var(--wkbg);padding:10px 14px;border-radius:6px;font-size:13px;margin-top:14px}
 @keyframes fade{from{opacity:0}}
@@ -130,16 +134,27 @@ ul.reasons{margin:6px 0 0;padding-left:20px;font-size:14px}
 @keyframes draw{to{stroke-dashoffset:0}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.chart .draw{stroke-dasharray:none;stroke-dashoffset:0}}
 @media (max-width:960px){
-.app{display:block}.side{position:sticky;top:0;height:auto;padding:8px 0 0}
-.brand{padding:0 14px 4px;font-size:15px}.brand small{display:none}.sfoot{display:none}
-.nav{flex-direction:row;overflow-x:auto;scrollbar-width:none;padding:0 6px}.nav::-webkit-scrollbar{display:none}
+.app{display:block}.side{position:sticky;top:0;height:auto;padding:8px 0 0;overflow:visible}
+.brand{padding:0 14px 6px;font-size:16px}.brand small{display:block;font-size:12.5px;margin-top:1px}.sfoot{display:none}
+.navrow{display:flex;align-items:center;gap:4px}
+.nav{flex-direction:row;overflow-x:auto;scrollbar-width:none;padding:0 6px;flex:1;min-width:0}
+.more{display:block;position:relative;flex:none;padding:0 10px 3px 2px}
+.morebtn{font:inherit;font-size:13.5px;color:#fff;background:rgba(255,255,255,.06);border:1.5px solid var(--mark);border-radius:999px;padding:5px 12px;cursor:pointer;white-space:nowrap}
+.morebtn:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.menu{position:absolute;right:8px;top:calc(100% + 6px);min-width:240px;max-width:calc(100vw - 24px);background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px rgba(16,24,40,.22);padding:6px;z-index:20}
+.menu button.mi{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;font:inherit;font-size:15px;text-align:left;background:none;border:0;border-radius:8px;color:var(--fg);padding:10px 12px;cursor:pointer}
+.menu button.mi:hover,.menu button.mi:focus-visible,.menu button.mi[aria-current=page]{background:var(--card);outline:none}
+.menu button.mi[aria-current=page]{font-weight:600}
+.menu hr{border:0;border-top:1px solid var(--line);margin:6px 4px}
+.menu .mtheme{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 12px 8px;font-size:13px;color:var(--muted)}.nav::-webkit-scrollbar{display:none}
 .nav button{border-left:0;border-bottom:3px solid transparent;white-space:nowrap;padding:8px 10px;flex:none}
 .nav button[aria-current=page]{border-bottom-color:var(--mark);background:none}
 .dtop{position:static}.dhead,.kpis,.views{padding-left:14px;padding-right:14px}.banner{margin:10px 14px 0}
 .grid2{grid-template-columns:minmax(0,1fr)}
 }
 @media (max-width:640px){
-.dbtns{display:none}.dhead h1{font-size:16px}.theme button{padding:5px 9px;font-size:12.5px}
+.tgrid{grid-template-columns:minmax(0,1fr)}
+.dbtns{display:none}.dhead .theme{display:none}.dhead h1{font-size:16px}
 .kpis{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:4px}
 .card{flex:0 0 auto;min-width:128px;scroll-snap-align:start;padding:8px 10px}.card .v{font-size:19px}
 .panel{padding:12px}
@@ -151,8 +166,8 @@ ul.reasons{margin:6px 0 0;padding-left:20px;font-size:14px}
 --vwbg:#fef3f2;--wkbg:#fffaeb;--okbg:#ecfdf3;--nabg:#f2f4f7;color-scheme:light}
 body{background:#fff;font-size:12px}
 .tablewrap,.heatwrap{overflow:visible!important}td.n,th.n{white-space:normal}table{font-size:11px}
-.heat{min-width:0!important;font-size:10.5px}.cell{font-size:10.5px;padding:5px 1px}
-.netmap{max-width:430px;margin:0 auto}.chart svg{max-height:290px}.app{display:block}.side,.dbtns,.theme,.htools select{display:none!important}
+.heat{min-width:0!important;font-size:10.5px}.howto{display:none}.cell{font-size:10.5px;padding:5px 1px}
+.netmap{max-width:430px;margin:0 auto}.chart svg{max-height:290px}.app{display:block}.side,.dbtns,.theme,.more,.htools select{display:none!important}
 .dtop{position:static}.view{display:block!important;break-before:page}.view:first-child{break-before:auto}
 .panel{border:0;padding:0}.grid2{display:block}.card,tr,.cell,.netmap,.chart{break-inside:avoid}h2{break-after:avoid}
 *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
@@ -179,7 +194,12 @@ function show(v){
   qa('.view').forEach(function(e){e.classList.toggle('on',e.dataset.v===v);});
   qa('.nav button').forEach(function(b){if(b.dataset.view===v) b.setAttribute('aria-current','page'); else b.removeAttribute('aria-current');});
   try{history.replaceState(null,'','#'+v);}catch(e){}
+  var nv=q('.nav'), ab=q('.nav button[aria-current=page]');
+  if(nv&&ab&&nv.scrollWidth>nv.clientWidth){var l=ab.offsetLeft-nv.offsetLeft, r=l+ab.offsetWidth;
+    if(l<nv.scrollLeft) nv.scrollLeft=l-8; else if(r>nv.scrollLeft+nv.clientWidth) nv.scrollLeft=r-nv.clientWidth+8;}
+  qa('.menu button.mi[data-view]').forEach(function(b){if(b.dataset.view===v) b.setAttribute('aria-current','page'); else b.removeAttribute('aria-current');});
   qa('.view.on .chart').forEach(function(c){if(c._rec) chart(c,c._rec);});
+  qa('.view.on .htrend').forEach(function(t){if(t._trend) trend(t,t._trend[0],t._trend[1],t._trend[2]);});
 }
 qa('.nav button').forEach(function(b){b.addEventListener('click',function(){show(b.dataset.view);window.scrollTo(0,0);});});
 
@@ -223,7 +243,7 @@ function detail(el,rec){
     ['Margin',m.margin_hz===null?'–':sgn(m.margin_hz,3)+' Hz'],['Event size',fx(rec.event.mw,0)+' MW'],
     ['Power step seen',rec.dp_step_mw===null?'–':fx(rec.dp_step_mw,0)+' MW'],['Inertia online',fx(rec.ek_mws/1000,1)+' GW·s'],
     ['Lowest V at end',m.v_end_min_pu?fx(m.v_end_min_pu,3)+' pu (bus '+m.v_end_min_bus+')':'–']
-  ].map(function(a){return "<div><span>"+a[0]+"</span><b>"+a[1]+"</b></div>";}).join('')+"</div>";
+  ].concat(rec.ffr?[['FFR battery',rec.ffr.triggered?'triggered '+fx(rec.ffr.t_trigger_s,2)+' s after the event':'not triggered']]:[]).map(function(a){return "<div><span>"+a[0]+"</span><b>"+a[1]+"</b></div>";}).join('')+"</div>";
   h+="<ul class='reasons'>"+m.reasons.map(function(r){return '<li>'+esc(r)+'</li>';}).join('')+"</ul>";
   el.innerHTML=h;
 }
@@ -265,13 +285,46 @@ function heat(scan,el,sel){
       var c=scan.cells.filter(function(x){return x.step===s.step&&Math.round(x.event.mw)===mw;})[0], m=c.metrics;
       var st=m.status==='not_solved'?'not_solved':(M[3]?m[M[3]]:null);
       var los=m.status==='flag'&&m.extreme_hz===null; if(los) st='flag';
-      var cls=st?CLS[st]:'neu', txt=m.status==='not_solved'?'–':(los?'sync':(M[1]?fx(M[1](m),M[2]):SYM[m.status]));
+      var gb=los?(/generator at bus (\d+)/.exec(m.reasons.join(' '))||[])[1]:null;
+      var cls=st?CLS[st]:'neu', txt=m.status==='not_solved'?'–':(los?'sync'+(gb?'·'+gb:''):(M[1]?fx(M[1](m),M[2]):SYM[m.status]));
       var sym=st&&M[1]&&st!=='not_solved'?' '+SYM[st]:'';
-      h+="<button class='cell "+cls+"' data-i='"+scan.cells.indexOf(c)+"' title='"+esc(c.event.label)+", "+s.share_pct.toFixed(1)+"% IBR: "+NAME[m.status]+"'>"+txt+sym+"</button>";});});
+      h+="<button class='cell "+cls+"' data-i='"+scan.cells.indexOf(c)+"' title='"+esc(c.event.label)+", "+s.share_pct.toFixed(1)+"% IBR: "+NAME[m.status]+(gb?" (generator at bus "+gb+" lost synchronism)":"")+"'>"+txt+sym+"</button>";});});
   el.innerHTML=h+"</div>";
   qa('.cell',el).forEach(function(b){b.addEventListener('click',function(){qa('.cell',el).forEach(function(x){x.classList.remove('sel');});b.classList.add('sel');
     var rec=scan.cells[+b.dataset.i], pane=el.closest('.view');
-    detail(q('.hdet',pane),rec);chart(q('.hchart',pane),rec);});});
+    detail(q('.hdet',pane),rec);chart(q('.hchart',pane),rec);
+    trend(q('.htrend',pane),scan,Math.round(rec.event.mw),rec.step);});});
+}
+// ---------------- trend with IBR share (one event size) ----------------
+function trend(el,scan,mw,cur){
+  if(!el) return; el._trend=[scan,mw,cur];
+  var under=scan.kind==='gen_loss', cells=D.steps.map(function(s){return scan.cells.filter(function(x){return x.step===s.step&&Math.round(x.event.mw)===mw;})[0];});
+  var t=q('.trend-title',el.closest('.panel')); if(t) t.textContent=(under?'Generation loss ':'Load trip ')+mw+' MW: how the result changes with IBR share';
+  var h="<div class='grid2 tgrid'><div>"+tplot(cells,cur,function(m){return m.extreme_hz;},under?'Nadir (Hz)':'Zenith (Hz)',[{v:under?C.ufls_first_step_hz:C.overfreq_limit_hz,c:'vw',l:under?'First UFLS step':'Over-frequency limit'}],3,'margin_status')
+       +"</div><div>"+tplot(cells,cur,function(m){return m.rocof_hz_s;},'RoCoF (Hz/s)',[{v:C.rocof_watch_hz_s,c:'wk',l:'Watch'},{v:C.rocof_flag_hz_s,c:'vw',l:'Flag'}],2,'rocof_status')+"</div></div>";
+  var miss=cells.filter(function(c){return c.metrics.extreme_hz===null;}).map(function(c){return fx(c.ibr_share_pct,0)+'%';});
+  h+="<p class='note'>Each point is one simulation of the same event as more units are replaced by IBRs; the larger ring marks the selected cell. Symbols as in the map."+(miss.length?" No value (loss of synchronism or not solved) at "+miss.join(', ')+".":"")+"</p>";
+  el.innerHTML=h;
+}
+function tplot(cells,cur,get,label,lines,dec,stk){
+  var W=Math.round(Math.max(300,Math.min(560,(q('.htrend')||{}).clientWidth/2||420))),H=210,L=50,R=10,T=12,B=34;
+  var xs=cells.map(function(c){return c.ibr_share_pct;}), ys=cells.map(function(c){return get(c.metrics);}).filter(function(v){return v!==null&&v!==undefined;});
+  var all=ys.concat(lines.map(function(l){return l.v;})); if(!ys.length) return "<p class='note'>No values for this size.</p>";
+  var lo=Math.min.apply(null,all), hi=Math.max.apply(null,all), pad=(hi-lo)*0.1||0.05; lo-=pad; hi+=pad;
+  var X=function(x){return L+(x-0)/(100-0)*(W-L-R);}, Y=function(y){return T+(hi-y)/(hi-lo)*(H-T-B);};
+  var s="<svg viewBox='0 0 "+W+" "+H+"' role='img' aria-label='"+esc(label)+" against IBR share'>", st=niceStep((hi-lo)/4);
+  for(var g=Math.ceil(lo/st)*st; g<=hi; g+=st){s+="<line class='grid' x1='"+L+"' x2='"+(W-R)+"' y1='"+Y(g).toFixed(1)+"' y2='"+Y(g).toFixed(1)+"'/><text x='"+(L-5)+"' y='"+(Y(g)+4).toFixed(1)+"' text-anchor='end'>"+g.toFixed(st<0.1?2:(st<1?1:0))+"</text>";}
+  [0,25,50,75,100].forEach(function(x){s+="<text x='"+X(x).toFixed(1)+"' y='"+(H-16)+"' text-anchor='"+(x===100?'end':(x===0?'start':'middle'))+"'>"+x+"%</text>";});
+  s+="<text x='"+((L+W-R)/2)+"' y='"+(H-2)+"' text-anchor='middle'>IBR share of generation</text>";
+  s+="<text x='11' y='"+(T+(H-T-B)/2)+"' transform='rotate(-90 11 "+(T+(H-T-B)/2)+")' text-anchor='middle'>"+esc(label)+"</text>";
+  lines.forEach(function(l){s+="<line x1='"+L+"' x2='"+(W-R)+"' y1='"+Y(l.v).toFixed(1)+"' y2='"+Y(l.v).toFixed(1)+"' style='stroke:var(--"+l.c+");stroke-dasharray:6 4;stroke-width:1.4'/><text x='"+(W-R-3)+"' y='"+(Y(l.v)-4).toFixed(1)+"' text-anchor='end' style='fill:var(--"+l.c+");font-weight:600'>"+esc(l.l)+"</text>";});
+  var pts=[]; cells.forEach(function(c){var v=get(c.metrics); if(v!==null&&v!==undefined) pts.push(X(c.ibr_share_pct).toFixed(1)+','+Y(v).toFixed(1));});
+  s+="<polyline class='fl' points='"+pts.join(' ')+"'/>";
+  cells.forEach(function(c){var v=get(c.metrics); var x=X(c.ibr_share_pct);
+    if(v===null||v===undefined){s+="<text x='"+x.toFixed(1)+"' y='"+(H-B-4)+"' text-anchor='middle' style='fill:var(--muted)'>×</text>";return;}
+    var stt=c.metrics[stk]||'ok', y=Y(v);
+    s+="<circle cx='"+x.toFixed(1)+"' cy='"+y.toFixed(1)+"' r='"+(c.step===cur?7:4)+"' style='fill:var(--bg);stroke:var(--"+CLS[stt]+");stroke-width:"+(c.step===cur?3:2)+"'><title>"+fx(c.ibr_share_pct,1)+"% IBR: "+fx(v,dec)+"</title></circle>";});
+  return s+"</svg>";
 }
 D.scans.forEach(function(scan){
   var v=q('.view[data-v="'+scan.kind+'"]'); if(!v) return;
@@ -326,6 +379,32 @@ show((location.hash||'#overview').slice(1));
 focus(D.main);
 var mainBadge=q('.nav button[data-view="overview"] .badge'); var ms=D.main.metrics.status;
 if(mainBadge&&(ms==='flag'||ms==='watch')){mainBadge.textContent='!';mainBadge.className='badge '+CLS[ms];}
+
+// ---------------- phone menu (All ▾) ----------------
+(function(){
+  var btn=q('.morebtn'), menu=q('#more-menu'); if(!btn||!menu) return;
+  var h=qa('.nav button').map(function(b){var bd=q('.badge',b);
+    return "<button type='button' class='mi' role='menuitem' data-view='"+b.dataset.view+"'>"+esc(b.firstChild.textContent)+(bd&&bd.textContent?"<span class='"+bd.className+"'>"+esc(bd.textContent)+"</span>":"")+"</button>";}).join('');
+  h+="<hr><button type='button' class='mi' role='menuitem' data-act='main'>Show main event</button>"
+   +"<button type='button' class='mi' role='menuitem' data-act='print'>Print / PDF</button>"
+   +"<button type='button' class='mi' role='menuitem' data-act='csv'>Download CSV</button>"
+   +"<hr><div class='mtheme'><span>Theme</span><div class='theme' role='group' aria-label='Color theme'><button data-theme='auto'>Auto</button><button data-theme='light'>Light</button><button data-theme='dark'>Dark</button></div></div>";
+  menu.innerHTML=h;
+  function close(){menu.hidden=true;btn.setAttribute('aria-expanded','false');}
+  btn.addEventListener('click',function(e){e.stopPropagation();var o=menu.hidden;menu.hidden=!o;btn.setAttribute('aria-expanded',o?'true':'false');});
+  document.addEventListener('click',function(e){if(!menu.hidden&&!menu.contains(e.target)) close();});
+  document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!menu.hidden){close();btn.focus();}});
+  qa('button.mi',menu).forEach(function(b){b.addEventListener('click',function(){
+    if(b.dataset.view){show(b.dataset.view);window.scrollTo(0,0);}
+    else if(b.dataset.act==='print'){close();window.print();return;}
+    else if(b.dataset.act==='csv'){q('#btn-csv').click();}
+    else if(b.dataset.act==='main'){focus(D.main);show('overview');window.scrollTo(0,0);}
+    close();});});
+  qa('.theme button',menu).forEach(function(b){b.addEventListener('click',function(e){e.stopPropagation();setTheme(b.dataset.theme,true);});});
+  var cur=(location.hash||'#overview').slice(1); show(cur);
+  var t=document.documentElement.getAttribute('data-theme')||'auto';
+  qa('.theme button',menu).forEach(function(b){b.setAttribute('aria-pressed',b.dataset.theme===t?'true':'false');});
+})();
 qa('.view.on .chart').forEach(function(c){if(c._rec) chart(c,c._rec);});
 })();
 """
@@ -375,13 +454,15 @@ ASSUMPTIONS = [
     "Network and dynamic data are the IEEE 39-bus case shipped with ANDES (ieee39_full.xlsx): GENROU machines, TGOV1N governors (5 % droop, no deadband unless set), IEEEX1 exciters and IEEEST stabilizers, as published.",
     "Generator 39 represents the rest of the interconnection in the original case (H = 50 s on 1,199 MVA). In the default 'standalone' mode its inertia constant is set to the MVA-weighted average of the other units, so the case behaves as an isolated area. Its governor is unchanged.",
     "Frequency is the center-of-inertia frequency of the synchronous machines in service. Local bus frequencies differ during the first second.",
-    "Loads: constant current for active power and constant impedance for reactive power during the simulation (ANDES conversion). Load has no frequency dependence (no load damping), which is conservative for the nadir. Constant-power loads are not offered: they failed numerically in testing.",
+    "Loads: constant current for active power and constant impedance for reactive power during the simulation (ANDES conversion). Constant-power loads are not offered: they failed numerically in testing.",
+    "Load frequency damping is zero by default (conservative for the nadir). When set, it is represented as an equal per-unit damping on the synchronous machines in service, which has the same effect on the system frequency.",
     "Units are replaced by IBRs whole, in the order printed in Settings. An IBR keeps the unit's MVA rating and dispatch and has no inertia. Generator 39 is never replaced or tripped.",
     "IBR models: ANDES REGCA1 + REECA1 + REPCA1 (WECC generic models) with the ANDES example parameters; plant voltage control from the WECC Solar PV Plant Modeling and Validation Guideline (2019) example. Not any manufacturer's model.",
-    "IBR droop (when on): plant-level droop with the set deadband, closed-loop time constant about 1 s, upward response limited to the set headroom. Fast frequency response and grid-forming control are not modeled in v0.1.",
+    "IBR droop (when on): plant-level droop with the set deadband, closed-loop time constant about 1 s, upward response limited to the set headroom. Grid-forming control is not modeled.",
+    "Fast frequency response (FFR, when on): a dedicated battery modeled as five equal power injections switched on in steps over the ramp time after the trigger delay. The trigger is the center-of-inertia frequency, found from a first run without FFR (identical up to the trigger). Under-frequency events only; output held to the end of the run; no state-of-charge or current limits; no reactive power.",
     "Generation loss of a chosen size is represented by an equal sudden load pickup at one bus. A load trip is a large load served by generator 39 before the event and disconnected at the event; its size is limited by generator 39's rating in this case.",
     "UFLS and over-frequency protection actions are not simulated: the margin shows whether the first threshold would be reached.",
-    "Governor headroom is as published (valve limit 1.01 pu of rating on generator 39 and wide on the other units), which favors the nadir.",
+    "Governor headroom is as published by default (valve limit 1.01 pu of rating on generator 39 and wide on the other units), which favors the nadir. When a governor headroom is set, each valve limit is lowered to that fraction of the unit rating above its pre-event output. With little headroom and no load damping, frequency may not stop falling.",
     "Thresholds are generic screening values chosen for this tool, user-editable, and are not the criteria of any ISO, RTO, utility or regional UFLS program.",
 ]
 
@@ -424,6 +505,14 @@ def render(results: dict) -> str:
         ("IBR droop / deadband / headroom",
          f"{mod['ibr_droop_pct']:.1f} % / {mod['ibr_deadband_hz'] * 1000:.0f} mHz / {mod['ibr_headroom'] * 100:.0f} % of rating"
          + ("" if mod["ibr_support"] == "droop" else " (not used: support is none)")),
+        ("Governor headroom", "as published (valve limits in the case data)" if mod.get("gov_headroom", -1) < 0
+         else f"{mod['gov_headroom'] * 100:.0f} % of each unit's rating above its pre-event output"),
+        ("Load frequency damping", f"{mod.get('load_damping', 0):.1f} % load per % frequency"
+         + (" (none, as in version 0.1)" if not mod.get("load_damping") else "")),
+        ("FFR battery", "off" if not mod.get("ffr_mw") else
+         f"{mod['ffr_mw']:,.0f} MW at bus {mod['ffr_bus']}; trigger {mod['ffr_trigger_hz']:.2f} Hz; "
+         f"starts {mod['ffr_delay_s']:.2f} s after the trigger, full after a further {mod['ffr_ramp_s']:.2f} s; "
+         "held to the end; under-frequency events only"),
         ("IBR replacement order", ", ".join(f"bus {b}" for b in results["order"])),
         ("Simulated time / event time / step", f"{mod['t_end_s']:.0f} s / {mod['t_event_s']:.1f} s / {mod['step_s'] * 1000:.1f} ms"),
         ("Case", escape(results["case"])),
@@ -471,7 +560,14 @@ def render(results: dict) -> str:
 <div class='htools'><label>Show <select aria-label='Value shown in the cells'>
 <option value='margin'>Margin (Hz)</option><option value='extreme'>{'Nadir' if kind == 'gen_loss' else 'Zenith'} (Hz)</option>
 <option value='rocof'>RoCoF (Hz/s)</option><option value='settle'>Settling (Hz)</option><option value='status'>Overall result</option></select></label></div>
-<div class='heatwrap'><div class='heatgrid'></div></div></div>
+<div class='heatwrap'><div class='heatgrid'></div></div>
+<details class='howto'><summary>How to read this map</summary><ul class='reasons'>
+<li>Read a row from left to right: the same event as more synchronous units are replaced by IBRs. Inertia and governor response fall, so margins usually shrink and RoCoF grows.</li>
+<li>Read a column from bottom to top: larger events at the same IBR share.</li>
+<li>Green ✓ means within all screening thresholds; amber ! means close (watch); red ✕ means a threshold was crossed (flag). Hatched – means the simulation did not solve.</li>
+<li>“sync·34” means the generator at bus 34 lost synchronism: the frequency value is not meaningful and a stability study is needed.</li>
+<li>Thresholds are generic screening values (Settings &amp; assumptions), not any ISO, RTO, utility or regional UFLS criteria.</li></ul></details></div>
+<div class='panel'><h2 class='trend-title'>Trend with IBR share</h2><div class='htrend'></div></div>
 <div class='grid2'><div class='panel'><h2>Frequency trace</h2><div class='chart hchart'></div></div>
 <div class='panel hdet'></div></div></section>"""
 
@@ -488,7 +584,7 @@ def render(results: dict) -> str:
 <body>
 <div class='app'>
 <aside class='side'><div class='brand'>{TOOL}<small>{TAGLINE}</small></div>
-<nav class='nav' aria-label='Views'>{navh}</nav>
+<div class='navrow'><nav class='nav' aria-label='Views'>{navh}</nav><div class='more'><button type='button' class='morebtn' aria-haspopup='true' aria-expanded='false' aria-controls='more-menu'>All {len(nav)} ▾</button><div class='menu' id='more-menu' role='menu' hidden></div></div></div>
 <div class='sfoot'>Screening only.<br>v{__version__} · {LICENSE}</div></aside>
 <div class='main'>
 <div class='dtop'><div class='dhead'><div><h1>Frequency response screening · IEEE 39-bus</h1>

@@ -5,7 +5,11 @@
 [![Python](https://img.shields.io/badge/python-3.11%2B-blue)](https://pypi.org/project/freqresponse-screen/)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-green)](https://github.com/ishaibu/freqresponse-screen/blob/main/LICENSE)
 [![Interactive demo](https://img.shields.io/badge/demo-open%20in%20browser-0a9396)](https://ishaibu.github.io/freqresponse-screen/demo/)
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/ishaibu/freqresponse-screen/blob/main/examples/colab_quickstart.ipynb)
 [![Software DOI](https://img.shields.io/badge/software%20DOI-10.5281%2Fzenodo.24898826-blue)](https://doi.org/10.5281/zenodo.24898826)
+[![Dataset DOI](https://img.shields.io/badge/dataset%20DOI-10.5281%2Fzenodo.25109331-blue)](https://doi.org/10.5281/zenodo.25109331)
+
+[![FreqResponse-Screen dashboard: a generation-loss heat map of event size against IBR share, and how the nadir and RoCoF change as IBRs replace synchronous units. Click to open the live demo.](https://raw.githubusercontent.com/ishaibu/freqresponse-screen/main/docs/images/dashboard-demo.gif)](https://ishaibu.github.io/freqresponse-screen/demo/)
 
 **How much frequency margin is left as inverter-based resources replace synchronous generators?**
 
@@ -19,8 +23,12 @@ inverter-based resources (IBRs), such as solar, wind and battery plants, replace
 synchronous units and the system loses inertia and governor response.
 
 Use it to find the events and IBR shares where frequency response gets tight, to
-compare IBR frequency support options, and to teach or learn how inertia, governors
-and droop shape a frequency event. Results open in an interactive dashboard.
+compare frequency support options (IBR droop, a fast frequency response battery,
+governor headroom, load damping), and to teach or learn how inertia, governors and
+droop shape a frequency event. Results open in an interactive dashboard.
+
+No install needed to try it: open the [live demo](https://ishaibu.github.io/freqresponse-screen/demo/)
+or run it in [Google Colab](https://colab.research.google.com/github/ishaibu/freqresponse-screen/blob/main/examples/colab_quickstart.ipynb).
 
 For each event it reports:
 
@@ -73,6 +81,12 @@ More examples:
 # 800 MW generation loss with four units replaced by IBRs that provide droop
 freqresponse-screen run --event gen_loss --mw 800 --ibr-step 4 --ibr-support droop --no-scan
 
+# Same event with a 200 MW fast frequency response (FFR) battery
+freqresponse-screen run --event gen_loss --mw 800 --ibr-step 5 --ffr-mw 200 --no-scan
+
+# Realistic governor headroom (10 %) and load damping (1 % load per % frequency)
+freqresponse-screen run --gov-headroom 0.10 --load-damping 1.0 --no-scan
+
 # 500 MW data-center trip (over-frequency) with a 36 mHz governor deadband
 freqresponse-screen run --event load_trip --mw 500 --gov-deadband 0.036 --no-scan
 
@@ -91,14 +105,17 @@ Run `freqresponse-screen run --help` for every option.
   threshold and an independent low-order model check, and the network map with the
   event location and the units replaced by IBRs.
 * **Scan: generation loss** and **Scan: load trip**: heat maps of event size against
-  IBR share. Each cell is one simulation; select a cell to see its trace.
+  IBR share. Each cell is one simulation; select a cell to see its trace and a trend
+  chart of nadir (or zenith) and RoCoF against IBR share for that event size. A cell
+  marked `sync·34` means the generator at bus 34 lost synchronism.
 * **Unit trips**: every unit tripped on its own.
 * **Validation**: hand calculation and low-order model checks of the main event.
 * **Settings & assumptions**: the criteria and model settings used, the IBR share at
   each step, pre-event dispatch, assumptions, limitations, and any simulations that
   did not solve.
 
-Print / PDF (Portable Document Format) and Download CSV buttons are in the header.
+Print / PDF (Portable Document Format) and Download CSV buttons are in the header;
+on phones they are in the **All ▾** menu with every view.
 The dashboard adapts to desktops, tablets and phones, and has a light/dark switch
 (Auto follows the device setting; the choice is remembered in that browser).
 
@@ -157,14 +174,36 @@ IBR frequency support options:
   response is limited by a headroom setting (default 10 % of rating, meaning the plant
   runs curtailed). The plant power loop has a closed-loop time constant of about 1 s.
 
-Fast frequency response (FFR) and grid-forming control are not modeled in v0.1.
+Grid-forming control is not modeled.
+
+### Frequency support and headroom options
+
+All of these are off by default, so default results are the same as in version 0.1.
+
+| Option | What it does |
+|---|---|
+| `--ffr-mw 200` (with `--ffr-bus`, `--ffr-trigger`, `--ffr-delay`, `--ffr-ramp`) | A dedicated fast frequency response (FFR) battery. When the frequency first falls below the trigger (default 59.8 Hz), it starts injecting after the delay (default 0.1 s) and reaches full output after the ramp (default 0.15 s), held to the end of the run. Under-frequency events only |
+| `--gov-headroom 0.10` | Limits each governor to 10 % of its unit's rating above its pre-event output (default: the published valve limits, which are wide) |
+| `--load-damping 1.0` | Load frequency damping: 1 % load change per 1 % frequency change (default 0) |
+
+How FFR is simulated: an under-frequency event is run once without FFR to find when
+the center-of-inertia frequency first crosses the trigger, then again with the
+battery switched on from that time. Up to the trigger both runs are identical, so
+this equals a battery acting on the measured frequency. The battery is five equal
+power injections switched on in steps over the ramp time; it has no state-of-charge,
+current or reactive-power limits.
+
+Load damping is applied as an equal per-unit damping on the synchronous machines in
+service, which has the same effect on the system frequency as frequency-dependent
+load. With little governor headroom and no load damping, frequency may not stop
+falling after a large loss: that is the expected physics, not an error.
 
 ### Loads
 
 Constant current for active power and constant impedance for reactive power during
 the simulation. Constant-power loads are not offered: they failed numerically in
-testing. Load has no frequency dependence (no load damping), which makes the nadir
-conservative. Because load depends on voltage, the electrical power step the
+testing. By default load has no frequency dependence (no load damping), which makes
+the nadir conservative; see `--load-damping`. Because load depends on voltage, the electrical power step the
 machines see right after an event is smaller than the event size; the report shows
 both.
 
@@ -231,6 +270,18 @@ independent model:
   within the headroom.
 * **Over-frequency**: a load trip raises frequency, and IBRs without support hold
   their output.
+* **Defaults unchanged**: with the new options off, the bus 38 unit trip still gives
+  a nadir of 59.769 Hz and settling of 59.797 Hz, as in version 0.1.
+* **Governor headroom**: valve limits equal the pre-event output plus the headroom
+  (hand calculation); ample headroom changes nothing; with scarce headroom and load
+  damping, ANDES and the low-order model agree on settling within 0.05 Hz.
+* **Load damping**: the settling deviation shrinks by β / (β + D), with β the
+  governor gain (sum of S / R) and D = damping × load, within 0.01.
+* **Fast frequency response**: the run with FFR is identical to the run without it
+  up to the trigger (within 10⁻⁶ Hz); the trigger time is where the run without FFR
+  crosses the trigger; the settling deviation shrinks by about (ΔP − P_FFR) / ΔP; and
+  ANDES agrees with the low-order model (which finds its own trigger time) on
+  settling within 0.03 Hz.
 
 The dashboard's Validation view shows the same checks for the main event.
 
@@ -241,16 +292,32 @@ The dashboard's Validation view shows the same checks for the main event.
   BAL-003-2 (Frequency Response and Frequency Bias Setting) or PRC-006-5 (Automatic
   Underfrequency Load Shedding). Those standards govern balancing-authority frequency
   response obligations and UFLS program design; this tool computes neither.
-* One test case (IEEE 39-bus, ANDES data). Network import is not offered in v0.1.
-* Governor headroom is as published: wide on units 30 to 38, which favors the nadir.
-* No load frequency dependence; no UFLS or over-frequency protection action.
-* IBR models are generic with illustrative parameters; no fast frequency response or
-  grid-forming control in v0.1.
+* One test case (IEEE 39-bus, ANDES data). Network import is not offered yet.
+* Governor headroom is as published by default: wide on units 30 to 38, which favors
+  the nadir. Set `--gov-headroom` for a realistic limit.
+* No load frequency dependence by default (`--load-damping` adds it); no UFLS or
+  over-frequency protection action.
+* IBR models are generic with illustrative parameters; no grid-forming control.
+* The FFR battery is idealized: no state-of-charge, current or reactive-power limits;
+  it acts on the center-of-inertia frequency, not a local measurement.
 * Generation loss of a chosen size is a load pickup at one bus, not a specific unit.
 * With many units replaced, large events can cause loss of synchronism or voltage
   problems near the event; these are reported (flag or watch) rather than hidden.
   Some extreme cases do not solve numerically and are listed in the report.
 * COI frequency hides local frequency differences in the first second.
+
+## Dataset
+
+All the scans behind the demo and the frequency support comparisons (base case, IBR
+droop, a 200 MW FFR battery, and realistic headroom with load damping: 4 × 140
+simulations) are published on Zenodo as CSV and JSON with a data dictionary:
+[doi:10.5281/zenodo.25109331](https://doi.org/10.5281/zenodo.25109331).
+
+## Run it in Google Colab
+
+[Open the notebook](https://colab.research.google.com/github/ishaibu/freqresponse-screen/blob/main/examples/colab_quickstart.ipynb)
+to install the tool, run a screening, view the dashboard and compare frequency
+support options in your browser, without installing anything.
 
 ## Abbreviations
 
@@ -258,7 +325,7 @@ The dashboard's Validation view shows the same checks for the main event.
 |---|---|
 | COI | Center of inertia |
 | CSV | Comma-separated values |
-| FFR | Fast frequency response |
+| FFR | Fast frequency response: a fast power injection (for example from a battery) triggered when frequency falls |
 | H | Inertia constant (seconds) |
 | IBR | Inverter-based resource |
 | IEEE | Institute of Electrical and Electronics Engineers |
@@ -273,13 +340,17 @@ The dashboard's Validation view shows the same checks for the main event.
 
 ## How to cite
 
-If you use FreqResponse-Screen, please cite it:
+If you use FreqResponse-Screen, please cite it, and the dataset if you use it:
 
 > Ibrahim, S. (2026). *FreqResponse-Screen: frequency response screening as
-> inverter-based resources replace synchronous generators* (Version 0.1.1) [Computer
+> inverter-based resources replace synchronous generators* (Version 0.2.0) [Computer
 > software]. Zenodo. https://doi.org/10.5281/zenodo.24898826
 
-This DOI always points to the latest version; each version also has its own DOI on its
+> Ibrahim, S. (2026). *FreqResponse-Screen: frequency response scans of the IEEE
+> 39-bus system as inverter-based resources replace synchronous generators* (Version 1.0)
+> [Data set]. Zenodo. https://doi.org/10.5281/zenodo.25109332
+
+These DOIs always point to the latest version; each version also has its own DOI on its
 Zenodo page. GitHub's "Cite this repository" button (from
 [`CITATION.cff`](CITATION.cff)) gives APA and BibTeX.
 

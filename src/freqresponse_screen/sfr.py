@@ -30,13 +30,15 @@ def build(scenario, settings: Settings):
     """Parameters of the low-order model for a scenario (from the case tables)."""
     model, f0 = settings.model, settings.criteria.f_nominal_hz
     sheets, info = prepare_tables(scenario, model, f0)
-    tripped = {dev for mdl, dev in info["toggles"] if mdl == SYNC_MODEL}
+    tripped = {dev for mdl, dev, *_ in info["toggles"] if mdl == SYNC_MODEL}
     gens = sheets[SYNC_MODEL]
     gens = gens[~gens["idx"].astype(str).isin(tripped)]
     gov_sheet = "TGOV1NDB" if "TGOV1NDB" in sheets else "TGOV1N"
     gov = sheets[gov_sheet].set_index("syn")
-    p0 = {int(r["bus"]): (float(sheets["Slack"]["p0"].iloc[0]) * BASE_MVA
-                          if int(r["bus"]) == 39 else unit_dispatch_mw(sheets, int(r["bus"])))
+    slack = float(sheets["Slack"]["p0"].iloc[0]) * BASE_MVA
+    if scenario.event.kind == "load_trip":
+        slack += float(scenario.event.mw)
+    p0 = {int(r["bus"]): (slack if int(r["bus"]) == 39 else unit_dispatch_mw(sheets, int(r["bus"])))
           for _, r in gens.iterrows()}
     units = []
     for _, g in gens.iterrows():
@@ -56,11 +58,43 @@ def build(scenario, settings: Settings):
                              up=(i["pmax_pu"] - i["mw"] / i["mva"]) * i["mva"],
                              dn=i["mw"], db=model.ibr_deadband_hz / f0))
     ek = sum(u["h"] * u["sn"] for u in units)
-    return dict(units=units, ibrs=ibrs, ek=ek, f0=f0)
+    ffr = None
+    if model.ffr_mw > 0 and scenario.event.under_frequency:
+        ffr = dict(mw=model.ffr_mw, trigger=model.ffr_trigger_hz, delay=model.ffr_delay_s,
+                   ramp=model.ffr_ramp_s)
+    return dict(units=units, ibrs=ibrs, ek=ek, f0=f0,
+                damp=info.get("load_damping_mw_per_pu", 0.0), ffr=ffr)
 
 
 def simulate(params, dp_mw, t_end=19.0):
-    """Frequency (Hz) after a step `dp_mw` (positive = generation deficit) at t = 0."""
+    """Frequency (Hz) after a step `dp_mw` (positive = generation deficit) at t = 0.
+
+    With FFR, the model is solved twice like the main simulation: first without
+    FFR to find its own trigger time, then with the battery's staircase
+    injection (same five steps) from that time."""
+    t, f = _simulate(params, dp_mw, t_end, None)
+    ffr = params.get("ffr")
+    if ffr:
+        below = np.nonzero(f < ffr["trigger"])[0]
+        if below.size:
+            k = int(below[0])
+            tc = float(t[k - 1] + (f[k - 1] - ffr["trigger"]) * (t[k] - t[k - 1]) / (f[k - 1] - f[k]))
+            t, f = _simulate(params, dp_mw, t_end, tc)
+    return t, f
+
+
+def _ffr_mw(ffr, t_trigger, t):
+    from .case import FFR_STEPS
+    if t_trigger is None:
+        return 0.0
+    n = 0
+    for k in range(FFR_STEPS):
+        if t >= t_trigger + ffr["delay"] + ffr["ramp"] * (k + 1) / FFR_STEPS:
+            n += 1
+    return ffr["mw"] * n / FFR_STEPS
+
+
+def _simulate(params, dp_mw, t_end, t_trigger):
     units, ibrs, ek, f0 = params["units"], params["ibrs"], params["ek"], params["f0"]
     nu, ni = len(units), len(ibrs)
     two_h = 2.0 * ek / BASE_MVA                       # pu*s on the system base
@@ -86,7 +120,8 @@ def simulate(params, dp_mw, t_end=19.0):
             tgt = min(max(tgt, -b["dn"]), b["up"])
             dx[1 + 2 * nu + k] = (tgt - p) / b["tau"]
             pm += p / BASE_MVA
-        dx[0] = (pm - dp) / two_h
+        pm += _ffr_mw(params.get("ffr") or {}, t_trigger, _t) / BASE_MVA if t_trigger is not None else 0.0
+        dx[0] = (pm - dp - params.get("damp", 0.0) / BASE_MVA * dw) / two_h
         return dx
 
     x0 = np.zeros(1 + 2 * nu + ni)

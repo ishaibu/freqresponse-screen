@@ -278,14 +278,99 @@ def check_load_trip_size(sheets, mw) -> None:
                          f"the event in this case (about {cap:,.0f} MW)")
 
 
+def gov_sheet(sheets) -> str:
+    return "TGOV1NDB" if "TGOV1NDB" in sheets else "TGOV1N"
+
+
+def apply_governor_headroom(sheets, headroom: float, event: Event) -> dict:
+    """Limit every governor's valve to `headroom` (fraction of the unit rating)
+    above its pre-event output: VMAX = min(published VMAX, P0/Sn + headroom).
+
+    Generator 39's pre-event output is its slack set-point plus a load-trip
+    event's MW (the power flow adds losses of a few MW, so its real headroom is
+    slightly less). Returns {bus: (published VMAX, new VMAX)} in per unit."""
+    if headroom < 0:
+        return {}
+    gs = gov_sheet(sheets)
+    gov = sheets[gs].copy()
+    gens = sheets[SYNC_MODEL].set_index(sheets[SYNC_MODEL]["idx"].astype(str))
+    out = {}
+    for i, row in gov.iterrows():
+        g = gens.loc[str(row["syn"])]
+        bus, sn = int(g["bus"]), float(g["Sn"])
+        if bus == SLACK_BUS:
+            p0 = float(sheets["Slack"]["p0"].iloc[0]) * BASE_MVA
+            if event.kind == "load_trip":
+                p0 += float(event.mw)
+        else:
+            p0 = unit_dispatch_mw(sheets, bus)
+        vmax = min(float(row["VMAX"]), p0 / sn + headroom)
+        out[bus] = (float(row["VMAX"]), vmax)
+        gov.at[i, "VMAX"] = vmax
+    sheets[gs] = gov
+    return out
+
+
+def total_load_mw(sheets) -> float:
+    """Total pre-event load of the case (PQ loads, before any event load), MW."""
+    pq = sheets["PQ"]
+    pq = pq[pq["idx"].astype(str) != EVENT_LOAD]
+    return float(pq["p0"].sum()) * BASE_MVA
+
+
+def apply_load_damping(sheets, damping: float, toggles) -> float:
+    """Represent load frequency damping as an equal damping term on the
+    synchronous machines in service after the event.
+
+    Load damping d (% load per % frequency) gives dP = d * P_load * df / f0.
+    Spread over the machines in service in proportion to their rating, every
+    machine gets the same per-unit damping D = d * P_load / sum(Sn); the effect
+    on the system (center-of-inertia) frequency is the same. Returns the total
+    damping in MW per per-unit frequency."""
+    if damping <= 0:
+        return 0.0
+    tripped = {dev for mdl, dev, *_ in toggles if mdl == SYNC_MODEL}
+    g = sheets[SYNC_MODEL].copy()
+    online = ~g["idx"].astype(str).isin(tripped)
+    total = damping * total_load_mw(sheets)
+    d_pu = total / float(g.loc[online, "Sn"].sum())
+    g["D"] = 0.0
+    g.loc[online, "D"] = d_pu
+    sheets[SYNC_MODEL] = g
+    return total
+
+
+FFR_STEPS = 5
+
+
+def ffr_toggles(sheets, model: ModelSettings, t_trigger: float) -> list:
+    """Dedicated-battery FFR as five equal power injections at ffr_bus,
+    switched on in a staircase from t_trigger + delay to t_trigger + delay + ramp.
+    Each is a PQ device with negative active power (an injection)."""
+    vn = bus_vn(sheets, model.ffr_bus)
+    rows, toggles = [], []
+    for k in range(FFR_STEPS):
+        idx = f"FFR_{k + 1}"
+        rows.append({"idx": idx, "u": 0, "name": idx, "bus": int(model.ffr_bus), "Vn": vn,
+                     "p0": -float(model.ffr_mw) / FFR_STEPS / BASE_MVA, "q0": 0.0})
+        t = t_trigger + model.ffr_delay_s + model.ffr_ramp_s * (k + 1) / FFR_STEPS
+        toggles.append(("PQ", idx, t))
+    sheets["PQ"] = pd.concat([sheets["PQ"], pd.DataFrame(rows)], ignore_index=True)
+    return toggles
+
+
 def load_config(model: ModelSettings) -> list[str]:
     if model.load_model == "constant_current":
         return ["PQ.p2p=0", "PQ.p2i=1", "PQ.p2z=0", "PQ.q2q=0", "PQ.q2i=0", "PQ.q2z=1"]
     return ["PQ.p2p=0", "PQ.p2i=0", "PQ.p2z=1", "PQ.q2q=0", "PQ.q2i=0", "PQ.q2z=1"]
 
 
-def prepare_tables(scenario: Scenario, model: ModelSettings, f0: float = 60.0):
-    """All table edits for a scenario. Returns (sheets, info)."""
+def prepare_tables(scenario: Scenario, model: ModelSettings, f0: float = 60.0,
+                   ffr_trigger_time: float | None = None):
+    """All table edits for a scenario. Returns (sheets, info).
+
+    ffr_trigger_time: when the FFR trigger frequency is crossed (from a first
+    run without FFR); None = no FFR in this run."""
     sheets = read_case()
     info = {"removed_events": remove_events(sheets)}
     info["h39_s"] = set_h39(sheets, model.h39_mode)
@@ -297,10 +382,19 @@ def prepare_tables(scenario: Scenario, model: ModelSettings, f0: float = 60.0):
         info["event_mw"] = float(scenario.event.mw)
     if scenario.event.kind == "load_trip":
         check_load_trip_size(sheets, scenario.event.mw)
+    if model.ffr_mw > 0:
+        bus_vn(sheets, model.ffr_bus)          # the FFR bus must exist
+    info["governor_vmax"] = apply_governor_headroom(sheets, model.gov_headroom, scenario.event)
     info["governors_with_deadband"] = add_governor_deadband(sheets, model.gov_deadband_hz, f0)
     info["ibrs"] = [replace_with_ibr(sheets, b, model, f0) for b in scenario.ibr_units]
     add_event_load(sheets, scenario.event)
-    info["toggles"] = event_toggles(sheets, scenario.event, scenario.ibr_units)
+    info["toggles"] = [(m, d, model.t_event_s)
+                       for m, d in event_toggles(sheets, scenario.event, scenario.ibr_units)]
+    info["load_damping_mw_per_pu"] = apply_load_damping(sheets, model.load_damping, info["toggles"])
+    info["load_mw"] = total_load_mw(sheets)
+    if ffr_trigger_time is not None:
+        info["toggles"] += ffr_toggles(sheets, model, ffr_trigger_time)
+    info["ffr_trigger_time"] = ffr_trigger_time
     return sheets, info
 
 
@@ -316,9 +410,8 @@ def build_system(sheets, toggles, model: ModelSettings):
                             config_option=load_config(model))
     finally:
         os.remove(path)
-    for i, (mdl, dev) in enumerate(toggles):
-        system.add("Toggle", {"idx": f"EVT_{i + 1}", "model": mdl, "dev": dev,
-                              "t": model.t_event_s})
+    for i, (mdl, dev, t) in enumerate(toggles):
+        system.add("Toggle", {"idx": f"EVT_{i + 1}", "model": mdl, "dev": dev, "t": float(t)})
     system.setup()
     system.PFlow.run()
     return system

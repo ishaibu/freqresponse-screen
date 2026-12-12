@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "freqresponse-screen"
-version = "0.1.1"
+version = "0.2.0"
 description = "Frequency response screening for the IEEE 39-bus system: frequency nadir, rate of change of frequency (RoCoF) and underfrequency load shedding (UFLS) margin as inverter-based resources (IBRs) replace synchronous generators. ANDES simulation, interactive dashboard."
 readme = "README.md"
 requires-python = ">=3.11"

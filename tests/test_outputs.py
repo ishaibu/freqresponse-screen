@@ -46,6 +46,29 @@ def test_dashboard(results):
     assert "not the criteria of any ISO, RTO, utility or regional UFLS program" in html
 
 
+def test_dashboard_v02_parts(results):
+    html = dashboard.render(results)
+    assert "class='morebtn'" in html and "id='more-menu'" in html      # phone All menu
+    assert "Governor headroom" in html and "Load frequency damping" in html and "FFR battery" in html
+    assert "function trend(" in html                                    # trend chart code
+
+
+def test_cli_new_options(tmp_path):
+    p = cli.build_parser().parse_args(["run", "--ffr-mw", "200", "--gov-headroom", "0.1",
+                                       "--load-damping", "1", "--no-scan"])
+    s = cli._settings(p)
+    assert s.model.ffr_mw == 200 and s.model.gov_headroom == 0.1 and s.model.load_damping == 1
+
+
+def test_no_unfilled_placeholders():
+    """Release guard: the dataset DOI must be filled in everywhere before release."""
+    bad = []
+    for f in [ROOT / "README.md", ROOT / "CITATION.cff", ROOT / "examples" / "colab_quickstart.ipynb"]:
+        if any(k in f.read_text(encoding="utf-8") for k in ("DATASET_DOI", "DSBADGE_DOI")):
+            bad.append(f.name)
+    assert not bad, f"replace DATASET_DOI in: {bad}"
+
+
 def test_cli_version(capsys):
     with pytest.raises(SystemExit):
         cli.main(["--version"])

@@ -71,25 +71,52 @@ RETRY_STEPS_S = (1 / 120, 1 / 480)
 
 
 def run(scenario: Scenario, settings: Settings | None = None) -> RunResult:
-    """Simulate one scenario; on a numerical failure, retry with finer steps."""
+    """Simulate one scenario; on a numerical failure, retry with finer steps.
+
+    With FFR on, an under-frequency event is simulated twice: first without
+    FFR to find when the frequency first falls below the FFR trigger, then
+    with the battery switched on from that time. Up to the trigger both runs
+    are identical, so this equals a battery that measures the (center-of-
+    inertia) frequency and acts on it."""
     settings = (settings or Settings()).validate()
+    model = settings.model
     t0 = time.perf_counter()
+    res = _run_retry(scenario, settings, None)
+    if model.ffr_mw > 0 and scenario.event.under_frequency and res.ok:
+        t, f = res.t, res.f_hz
+        below = np.nonzero((t > model.t_event_s) & (f < model.ffr_trigger_hz))[0]
+        if below.size:
+            k = int(below[0])
+            # interpolate the crossing between the last sample above and this one
+            t1, t2, f1, f2 = t[k - 1], t[k], f[k - 1], f[k]
+            tc = float(t1 + (f1 - model.ffr_trigger_hz) * (t2 - t1) / (f1 - f2)) if f1 != f2 else float(t2)
+            res2 = _run_retry(scenario, settings, tc)
+            res2.info["ffr_triggered"] = True
+            res2.info["ffr_trigger_time_s"] = tc - model.t_event_s
+            res = res2
+        else:
+            res.info["ffr_triggered"] = False
+    res.runtime_s = time.perf_counter() - t0
+    return res
+
+
+def _run_retry(scenario, settings, ffr_time):
     tried = []
     for step in (settings.model.step_s,) + RETRY_STEPS_S:
-        res = _run_once(scenario, settings, step)
+        res = _run_once(scenario, settings, step, ffr_time)
         tried.append(step)
         if res.status not in ("sim_fail",):
             break
     res.info["steps_tried_s"] = tried
     if res.status == "sim_fail" and len(tried) > 1:
         res.message += f" (also tried time steps of {', '.join(f'{x * 1000:.1f}' for x in tried[1:])} ms)"
-    res.runtime_s = time.perf_counter() - t0
     return res
 
 
-def _run_once(scenario: Scenario, settings: Settings, step_s: float) -> RunResult:
+def _run_once(scenario: Scenario, settings: Settings, step_s: float,
+              ffr_time: float | None = None) -> RunResult:
     model, f0 = settings.model, settings.criteria.f_nominal_hz
-    sheets, info = prepare_tables(scenario, model, f0)
+    sheets, info = prepare_tables(scenario, model, f0, ffr_time)
     res = RunResult(scenario=scenario, status="completed", info=info)
     try:
         system = build_system(sheets, info["toggles"], model)
@@ -118,7 +145,7 @@ def _run_once(scenario: Scenario, settings: Settings, step_s: float) -> RunResul
     omega, delta = _series(system, g.omega), _series(system, g.delta)
     pe = _series(system, g.Pe) * BASE_MVA
     m_sys = np.asarray(g.M.v, dtype=float)              # 2H on the system base
-    tripped = {dev for mdl, dev in info["toggles"] if mdl == SYNC_MODEL}
+    tripped = {dev for mdl, dev, *_ in info["toggles"] if mdl == SYNC_MODEL}
     online = np.array([str(i) not in tripped for i in g.idx.v])
     w = m_sys * online
     f = f0 * (omega * w).sum(axis=1) / w.sum()

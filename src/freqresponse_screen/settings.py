@@ -70,6 +70,22 @@ class ModelSettings:
     #: Upward headroom of an IBR in droop mode, as a fraction of its rating
     #: (curtailed output). 0 means it can only reduce output (over-frequency).
     ibr_headroom: float = 0.10
+    #: Upward governor headroom of every synchronous unit, as a fraction of its
+    #: rating above its pre-event output. A negative value (default) keeps the
+    #: published valve limits, so results match version 0.1.
+    gov_headroom: float = -1.0
+    #: Load frequency damping: % load change per % frequency change (0 = none,
+    #: as in version 0.1; 1-2 is a common planning assumption).
+    load_damping: float = 0.0
+    #: Fast frequency response (FFR) from a dedicated battery. 0 MW = off.
+    #: The battery injects ffr_mw at ffr_bus, starting ffr_delay_s after the
+    #: frequency first falls below ffr_trigger_hz, reaching full output after
+    #: a further ffr_ramp_s, and holding it to the end of the run.
+    ffr_mw: float = 0.0
+    ffr_bus: int = 16
+    ffr_trigger_hz: float = 59.8
+    ffr_delay_s: float = 0.1
+    ffr_ramp_s: float = 0.15
     #: Simulated time (s) and the time the event is applied (s).
     t_end_s: float = 20.0
     t_event_s: float = 1.0
@@ -91,6 +107,16 @@ class ModelSettings:
             raise ValueError("IBR deadband must be between 0 and 0.5 Hz")
         if not (0 <= self.ibr_headroom < 0.9):
             raise ValueError("IBR headroom must be between 0 and 0.9")
+        if not (self.gov_headroom < 0 or self.gov_headroom <= 1.0):
+            raise ValueError("governor headroom must be between 0 and 1 (negative = as published)")
+        if not (0 <= self.load_damping <= 5):
+            raise ValueError("load damping must be between 0 and 5 (% load per % frequency)")
+        if not (0 <= self.ffr_mw <= 3000):
+            raise ValueError("FFR size must be between 0 and 3,000 MW")
+        if not (55.0 <= self.ffr_trigger_hz < 60.0):
+            raise ValueError("FFR trigger must be between 55 and 60 Hz")
+        if not (0 <= self.ffr_delay_s <= 2 and 0 <= self.ffr_ramp_s <= 5):
+            raise ValueError("FFR delay must be 0-2 s and ramp 0-5 s")
         if not (self.t_event_s > 0 and self.t_end_s >= self.t_event_s + 5):
             raise ValueError("need event time > 0 and at least 5 s simulated after the event")
 

@@ -74,6 +74,10 @@ def run_record(scenario: Scenario, settings: Settings, with_sfr: bool = False,
            "dp_step_mw": round(res.dp_step_mw, 1) if res.status != "sim_fail" else None,
            "runtime_s": round(res.runtime_s, 2), "metrics": m.to_dict(),
            "h39_s": round(res.info.get("h39_s", float("nan")), 3)}
+    if settings.model.ffr_mw > 0 and ev.under_frequency:
+        trig = res.info.get("ffr_trigger_time_s")
+        rec["ffr"] = {"triggered": bool(res.info.get("ffr_triggered")),
+                      "t_trigger_s": None if trig is None else round(trig, 3)}
     if trace:
         rec["trace"] = _trace(res, t_ev)
     if with_sfr and res.ok:
