@@ -20,6 +20,12 @@ results are the same as in 0.1.
 * **Phone and tablet layout** like the other suite tools: tagline under the name, the
   tab row starts at Overview, and an **All ▾** menu with every view, Show main event,
   Print / PDF, Download CSV and the Auto / Light / Dark theme.
+* **Phone layout of the scan maps:** on phones the map turns sideways (IBR share as
+  rows, event size as columns) so it fits the screen without sideways scrolling; summary
+  cards show as a two-column grid; the tab row fades at the edges when more tabs are there.
+* Chart labels (thresholds, nadir or zenith) are placed where they do not cross a curve
+  or point; when no clear spot exists they move to the legend under the chart.
+* Dashboard footer: the software DOI and the dataset DOI are clickable links.
 * The low-order check model includes governor headroom, load damping and FFR.
 * **Google Colab notebook** (`examples/colab_quickstart.ipynb`) and an Open in Colab badge.
 * **Dataset** of all scans (base, IBR droop, 200 MW FFR, realistic headroom and damping)

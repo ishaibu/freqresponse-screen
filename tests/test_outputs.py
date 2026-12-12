@@ -36,9 +36,14 @@ def test_dashboard(results):
     assert "#3d2c1e" in html and "#2a1e14" in html            # suite sidebar color
     assert "Frequency response dashboard" in html
     footer = (f"Screening only · FreqResponse-Screen v{__version__} · Developed by Shaibu "
-              "Ibrahim, P.E. · Cite: doi:10.5281/zenodo.24898826 · GPL-3.0-or-later")
+              "Ibrahim, P.E. · Cite: <a href='https://doi.org/10.5281/zenodo.24898826' "
+              "target='_blank' rel='noopener'>doi:10.5281/zenodo.24898826</a> · Data: "
+              "<a href='https://doi.org/10.5281/zenodo.25109331' target='_blank' "
+              "rel='noopener'>doi:10.5281/zenodo.25109331</a> · GPL-3.0-or-later")
     assert footer in html
     assert "ShaiLearning" not in html and "shailearning" not in html.lower()
+    assert "function placeLabel" in html                     # labels kept off the curves
+    assert "heat tr" in html and "max-width:640px" in html     # phone layout of the scan maps
     assert "prefers-reduced-motion" in html and "@media print" in html
     assert "prefers-color-scheme:dark" in html and "max-width:640px" in html
     data = re.search(r"<script type='application/json' id='frs-data'>(.*?)</script>", html, re.S)
