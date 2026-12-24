@@ -6,8 +6,8 @@ authors:
   - family-names: Ibrahim
     given-names: Shaibu
     orcid: "https://orcid.org/0009-0009-5942-9702"
-version: 0.2.0
-date-released: "2026-12-12"
+version: 0.3.0
+date-released: "2026-12-24"
 doi: 10.5281/zenodo.24898826
 identifiers:
   - type: doi
@@ -17,11 +17,17 @@ identifiers:
     value: 10.5281/zenodo.24898827
     description: "Software, version 0.1.0 (Zenodo)"
   - type: doi
+    value: 10.5281/zenodo.25110784
+    description: "Software, version 0.2.0 (Zenodo)"
+  - type: doi
     value: 10.5281/zenodo.25109331
     description: "Dataset: frequency response scans of the IEEE 39-bus system (Zenodo, all versions)"
   - type: doi
     value: 10.5281/zenodo.25109332
     description: "Dataset, version 1.0 (Zenodo)"
+  - type: doi
+    value: 10.5281/zenodo.25609809
+    description: "Dataset, version 1.1 (Zenodo)"
 license: GPL-3.0-or-later
 repository-code: "https://github.com/ishaibu/freqresponse-screen"
 keywords:
@@ -32,13 +38,17 @@ keywords:
   - underfrequency load shedding
   - inverter-based resources
   - screening
+  - battery energy storage
+  - fast frequency response
 abstract: >-
   FreqResponse-Screen is an open-source frequency response screening tool. It
   simulates sudden losses of generation and load on the IEEE 39-bus system with
   ANDES and reports the frequency nadir or zenith, rate of change of frequency
   (RoCoF), settling frequency and margin to underfrequency load shedding (UFLS) and
   over-frequency thresholds as inverter-based resources (IBRs) replace synchronous
-  generators. Heat maps of event size against IBR share, IBR droop options and
-  independent hand-calculation checks are shown in an interactive dashboard. It
+  generators. Heat maps of event size against IBR share, frequency support options
+  (IBR droop, a two-way fast frequency response battery, battery storage in droop
+  mode, governor headroom, load damping) and independent hand-calculation checks are
+  shown in an interactive dashboard. It
   supports screening, comparison of options and teaching; it does not replace
   detailed frequency studies.

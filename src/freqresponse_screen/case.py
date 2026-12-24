@@ -343,20 +343,110 @@ def apply_load_damping(sheets, damping: float, toggles) -> float:
 FFR_STEPS = 5
 
 
-def ffr_toggles(sheets, model: ModelSettings, t_trigger: float) -> list:
-    """Dedicated-battery FFR as five equal power injections at ffr_bus,
-    switched on in a staircase from t_trigger + delay to t_trigger + delay + ramp.
-    Each is a PQ device with negative active power (an injection)."""
+def ffr_toggles(sheets, model: ModelSettings, t_trigger: float, charge: bool = False) -> list:
+    """Dedicated-battery FFR as five equal power steps at ffr_bus, switched on
+    in a staircase from t_trigger + delay to t_trigger + delay + ramp.
+
+    Discharge (under-frequency): PQ devices with negative active power (an
+    injection) totalling ffr_mw. Charge (over-frequency, two-way FFR): PQ
+    devices with positive active power (a load) totalling ffr_charge_mw."""
     vn = bus_vn(sheets, model.ffr_bus)
+    mw = float(model.ffr_charge_mw) if charge else -float(model.ffr_mw)
     rows, toggles = [], []
     for k in range(FFR_STEPS):
         idx = f"FFR_{k + 1}"
         rows.append({"idx": idx, "u": 0, "name": idx, "bus": int(model.ffr_bus), "Vn": vn,
-                     "p0": -float(model.ffr_mw) / FFR_STEPS / BASE_MVA, "q0": 0.0})
+                     "p0": mw / FFR_STEPS / BASE_MVA, "q0": 0.0})
         t = t_trigger + model.ffr_delay_s + model.ffr_ramp_s * (k + 1) / FFR_STEPS
         toggles.append(("PQ", idx, t))
     sheets["PQ"] = pd.concat([sheets["PQ"], pd.DataFrame(rows)], ignore_index=True)
     return toggles
+
+
+#: Storage plant names. The plant sits on its own bus (STORAGE_BUS_OFFSET +
+#: the network bus) behind a step-up transformer.
+STORAGE_TAG = "STORAGE"
+STORAGE_BUS_OFFSET = 9000
+#: Step-up transformer reactance on the storage plant's own rating (per unit).
+STORAGE_XF_X = 0.15
+#: Plant reactive-power control gains for the storage plant (Q control). The
+#: voltage-control example gains (Kp 18, Ki 5) caused a small sustained
+#: oscillation (about 2 mHz, 0.3 s period) in Q-control mode in testing at high
+#: IBR shares; these generic gains do not.
+STORAGE_Q_KP = 1.0
+STORAGE_Q_KI = 1.0
+
+
+@functools.cache
+def base_bus_voltage(bus: int) -> float:
+    """Voltage (pu) at `bus` in the shipped case's power flow."""
+    ss = andes.load(andes.get_case(CASE_FILE), no_output=True, default_config=True)
+    ss.PFlow.run()
+    return float(ss.Bus.v.v[list(ss.Bus.idx.v).index(int(bus))])
+
+
+def _append(sheets, name, row):
+    new = pd.DataFrame([row])
+    sheets[name] = new if name not in sheets else pd.concat([sheets[name], new], ignore_index=True)
+
+
+def add_storage(sheets, model: ModelSettings, f0: float = 60.0) -> dict:
+    """Battery storage in droop mode: a REGCA1 + REECA1 + REPCA1 plant with
+    zero pre-event output, on its own bus connected to storage_bus by a
+    step-up transformer.
+
+    The droop gain is on the plant rating (the larger of the discharge and
+    charge limits); output is limited to [-charge, +discharge] by the REECA1
+    power limits. REECA1 cannot charge in ANDES 2.0.0 (its active-current
+    lower limit is fixed at zero), so simulate.py sets that limit to -Imax for
+    this plant after initialization. Reactive power: the plant's terminal
+    voltage in the power flow is the shipped case's voltage at storage_bus,
+    so it exchanges little reactive power before the event, and its plant
+    controller then holds that reactive power constant (no voltage control),
+    so the plant adds only its active-power droop. Its state of charge is
+    not modeled (assumed sufficient for the simulated time)."""
+    bus = int(model.storage_bus)
+    vn = bus_vn(sheets, bus)
+    mw, cmw = float(model.storage_mw), float(model.storage_cmw)
+    sn = max(mw, cmw)
+    nb = STORAGE_BUS_OFFSET + bus
+    v0 = base_bus_voltage(bus)
+    tag, t = STORAGE_TAG, _ibr_template()
+    brow = sheets["Bus"].iloc[0].drop(labels=["uid"], errors="ignore").to_dict()
+    brow.update({"idx": nb, "name": f"{tag}_{bus}", "Vn": vn, "v0": v0, "a0": 0.0})
+    _append(sheets, "Bus", brow)
+    lrow = sheets["Line"].iloc[0].drop(labels=["uid"], errors="ignore").to_dict()
+    # On the 100 MVA system base, like the case's own step-up transformers:
+    # REPCA1 computes the measured plant power from the line's r and x as
+    # entered (found in testing: a line on another base scales the droop).
+    lrow.update({"idx": f"{tag}_XF", "name": f"{tag}_XF", "bus1": nb, "bus2": bus,
+                 "Vn1": vn, "Vn2": vn, "r": 0.0, "x": STORAGE_XF_X * BASE_MVA / sn, "b": 0.0,
+                 "trans": 1, "tap": 1.0, "phi": 0.0, "Sn": BASE_MVA})
+    _append(sheets, "Line", lrow)
+    prow = sheets["PV"].iloc[0].drop(labels=["uid"], errors="ignore").to_dict()
+    # numeric idx: the replaced units' IBR plants refer to their generators by number
+    prow.update({"idx": nb, "name": f"{tag}_G", "bus": nb, "Vn": vn, "Sn": sn,
+                 "p0": 0.0, "q0": 0.0, "v0": v0, "pmax": mw / BASE_MVA, "pmin": -cmw / BASE_MVA,
+                 "qmax": sn / BASE_MVA, "qmin": -sn / BASE_MVA})
+    _append(sheets, "PV", prow)
+    k = 100.0 / model.storage_droop_pct * sn / BASE_MVA
+    _append(sheets, "REGCA1", {**t["REGCA1"], "idx": f"REG_{tag}", "name": f"REG_{tag}",
+                               "bus": nb, "gen": nb, "Sn": sn, "Iolim": -1.0})
+    _append(sheets, "REECA1", {**t["REECA1"], "idx": f"REE_{tag}", "name": f"REE_{tag}",
+                               "reg": f"REG_{tag}", "Imax": 1.0,
+                               "PMIN": -cmw / sn, "PMAX": mw / sn,
+                               **{f"I{c}{j}": 1.0 for c in "qp" for j in "1234"}})
+    _append(sheets, "REPCA1", {**t["REPCA1"], "idx": f"REP_{tag}", "name": f"REP_{tag}",
+                               "ree": f"REE_{tag}", "line": f"{tag}_XF", "busr": nb,
+                               "Fflag": 1, "PLflag": 1, "Kpg": DROOP_KPG, "Kig": DROOP_KIG,
+                               "Ddn": k, "Dup": k,
+                               # constant reactive power (Q control, RefFlag = 0): the
+                               # plant's response is its active-power droop only
+                               "RefFlag": 0, "Kp": STORAGE_Q_KP, "Ki": STORAGE_Q_KI,
+                               "fdbd1": -model.storage_deadband_hz / f0,
+                               "fdbd2": model.storage_deadband_hz / f0})
+    return {"bus": bus, "plant_bus": nb, "mw": mw, "charge_mw": cmw, "rating_mw": sn,
+            "v0_pu": v0}
 
 
 def load_config(model: ModelSettings) -> list[str]:
@@ -370,7 +460,8 @@ def prepare_tables(scenario: Scenario, model: ModelSettings, f0: float = 60.0,
     """All table edits for a scenario. Returns (sheets, info).
 
     ffr_trigger_time: when the FFR trigger frequency is crossed (from a first
-    run without FFR); None = no FFR in this run."""
+    run without FFR); None = no FFR in this run. Under-frequency events
+    discharge the FFR battery; over-frequency events charge it."""
     sheets = read_case()
     info = {"removed_events": remove_events(sheets)}
     info["h39_s"] = set_h39(sheets, model.h39_mode)
@@ -382,18 +473,20 @@ def prepare_tables(scenario: Scenario, model: ModelSettings, f0: float = 60.0,
         info["event_mw"] = float(scenario.event.mw)
     if scenario.event.kind == "load_trip":
         check_load_trip_size(sheets, scenario.event.mw)
-    if model.ffr_mw > 0:
+    if model.ffr_mw > 0 or model.ffr_charge_mw > 0:
         bus_vn(sheets, model.ffr_bus)          # the FFR bus must exist
     info["governor_vmax"] = apply_governor_headroom(sheets, model.gov_headroom, scenario.event)
     info["governors_with_deadband"] = add_governor_deadband(sheets, model.gov_deadband_hz, f0)
     info["ibrs"] = [replace_with_ibr(sheets, b, model, f0) for b in scenario.ibr_units]
+    info["storage"] = add_storage(sheets, model, f0) if model.storage_on else None
     add_event_load(sheets, scenario.event)
     info["toggles"] = [(m, d, model.t_event_s)
                        for m, d in event_toggles(sheets, scenario.event, scenario.ibr_units)]
     info["load_damping_mw_per_pu"] = apply_load_damping(sheets, model.load_damping, info["toggles"])
     info["load_mw"] = total_load_mw(sheets)
     if ffr_trigger_time is not None:
-        info["toggles"] += ffr_toggles(sheets, model, ffr_trigger_time)
+        info["toggles"] += ffr_toggles(sheets, model, ffr_trigger_time,
+                                       charge=not scenario.event.under_frequency)
     info["ffr_trigger_time"] = ffr_trigger_time
     return sheets, info
 

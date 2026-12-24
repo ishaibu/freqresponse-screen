@@ -86,11 +86,37 @@ class ModelSettings:
     ffr_trigger_hz: float = 59.8
     ffr_delay_s: float = 0.1
     ffr_ramp_s: float = 0.15
+    #: Two-way FFR: the same battery charges ffr_charge_mw after the frequency
+    #: first rises above ffr_over_trigger_hz (over-frequency events), with the
+    #: same delay and ramp. 0 MW = off.
+    ffr_charge_mw: float = 0.0
+    ffr_over_trigger_hz: float = 60.2
+    #: Battery storage in droop mode (closed-loop, both directions). 0 MW = off.
+    #: storage_mw is the discharge limit; storage_charge_mw the charge limit
+    #: (negative = same as storage_mw). The droop is on the larger of the two.
+    storage_mw: float = 0.0
+    storage_charge_mw: float = -1.0
+    storage_bus: int = 16
+    storage_droop_pct: float = 5.0
+    storage_deadband_hz: float = 0.036
     #: Simulated time (s) and the time the event is applied (s).
     t_end_s: float = 20.0
     t_event_s: float = 1.0
     #: Integration step (s); one cycle at 60 Hz.
     step_s: float = 1 / 60
+
+    @property
+    def storage_cmw(self) -> float:
+        """Storage charge limit, MW (resolves the 'same as discharge' default)."""
+        return self.storage_mw if self.storage_charge_mw < 0 else self.storage_charge_mw
+
+    @property
+    def storage_on(self) -> bool:
+        return self.storage_mw > 0 or self.storage_charge_mw > 0
+
+    @property
+    def storage_rating_mw(self) -> float:
+        return max(self.storage_mw, self.storage_cmw)
 
     def validate(self) -> None:
         if self.h39_mode not in H39_MODES:
@@ -117,6 +143,20 @@ class ModelSettings:
             raise ValueError("FFR trigger must be between 55 and 60 Hz")
         if not (0 <= self.ffr_delay_s <= 2 and 0 <= self.ffr_ramp_s <= 5):
             raise ValueError("FFR delay must be 0-2 s and ramp 0-5 s")
+        if not (0 <= self.ffr_charge_mw <= 3000):
+            raise ValueError("FFR charge size must be between 0 and 3,000 MW")
+        if not (60.0 < self.ffr_over_trigger_hz <= 65.0):
+            raise ValueError("FFR over-frequency trigger must be above 60 Hz and at most 65 Hz")
+        if not (0 <= self.storage_mw <= 3000):
+            raise ValueError("storage size must be between 0 and 3,000 MW")
+        if not (self.storage_charge_mw < 0 or self.storage_charge_mw <= 3000):
+            raise ValueError("storage charge limit must be at most 3,000 MW (negative = same as discharge)")
+        if not (1.0 <= self.storage_droop_pct <= 20.0):
+            raise ValueError("storage droop must be between 1 % and 20 %")
+        if not (0 <= self.storage_deadband_hz <= 0.5):
+            raise ValueError("storage deadband must be between 0 and 0.5 Hz")
+        if self.storage_on and self.storage_rating_mw <= 0:
+            raise ValueError("storage needs a discharge or charge limit above 0 MW")
         if not (self.t_event_s > 0 and self.t_end_s >= self.t_event_s + 5):
             raise ValueError("need event time > 0 and at least 5 s simulated after the event")
 

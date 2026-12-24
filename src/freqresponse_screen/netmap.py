@@ -67,10 +67,15 @@ def render_svg() -> str:
         else:
             shape = f"<circle cx='{x:.1f}' cy='{y:.1f}' r='7' class='node' style='{delay}'/>"
             kind = "bus"
-        out.append(f"<g class='bus' data-bus='{b}' data-x='{x:.1f}' data-y='{y:.1f}'>"
+        # sym: the unit's trip result symbol (✓ ! ✕) in the "if this unit trips" map mode
+        sym = (f"<text x='{x + 14:.1f}' y='{y + 22:.1f}' class='sym'></text>"
+               if b in gen_buses else "")
+        out.append(f"<g class='bus{' unit' if b in gen_buses else ''}' data-bus='{b}' "
+                   f"data-x='{x:.1f}' data-y='{y:.1f}' tabindex='0' role='button'>"
+                   f"<circle cx='{x:.1f}' cy='{y:.1f}' r='16' class='hit'/>"
                    f"<circle cx='{x:.1f}' cy='{y:.1f}' r='14' class='halo'/>{shape}"
                    f"<text x='{x + 12:.1f}' y='{y - 11:.1f}' class='num'>{b}</text>"
-                   f"<text x='{x:.1f}' y='{y + 3.5:.1f}' class='tag' text-anchor='middle'></text>"
+                   f"<text x='{x:.1f}' y='{y + 3.5:.1f}' class='tag' text-anchor='middle'></text>{sym}"
                    f"<title>Bus {b} ({kind})</title></g>")
-    out.append("</g></svg>")
+    out.append("</g><g class='batt'></g></svg>")
     return "".join(out)

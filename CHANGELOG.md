@@ -1,5 +1,49 @@
 # Changelog
 
+## 0.3.0
+
+Two-way battery support. All new options are off by default, so default results are
+the same as in 0.1 and 0.2.
+
+* **Two-way fast frequency response (FFR):** the FFR battery can now also charge after
+  over-frequency events, such as a large data-center trip (`--ffr-charge-mw`,
+  `--ffr-over-trigger`, default 60.2 Hz, a generic screening value). It uses the same
+  delay and ramp as discharging. Validated against a run without FFR (identical up to
+  the trigger), a hand calculation of settling, and the low-order model.
+* **Battery storage in droop mode** (`--storage-mw`, `--storage-charge-mw`,
+  `--storage-bus`, `--storage-droop`, `--storage-deadband`): a generic battery plant,
+  idle before the event, that discharges when frequency falls and charges when it
+  rises, in proportion to the deviation, within separate discharge and charge limits.
+  Validated against the droop hand calculation in both directions, the charge limit,
+  and the low-order model.
+* The dashboard's event details show the FFR direction (discharge or charge) and the
+  storage output (peak and at the end); the Settings view lists both options.
+* The low-order check model includes two-way FFR and storage droop.
+* **Play the event:** a ▶ Play event button on every frequency chart draws the
+  frequency over time, with a moving dot and a readout of time, frequency and RoCoF over
+  the last 0.5 s; it pauses briefly at the nadir or zenith. Curves and trend points draw
+  in, heat-map cells fade in by IBR share, and the summary cards count up to their values
+  (off when the device asks for reduced motion).
+* **Clickable network map:** hover or select a unit to see its rating, output, inertia
+  and what happens if it trips; selecting a unit shows its unit-trip trace and results.
+  An **If each unit trips** mode marks every unit with its trip result (✓ OK, ! watch,
+  ✕ flag). Selecting a scan's event bus (16 or 20) opens that scan. A battery symbol marks
+  the FFR and storage buses.
+* **Command builder** in Settings: choose the event, bus, size, IBR step, frequency
+  support, system options and thresholds, and copy the exact `freqresponse-screen run`
+  command (the dashboard itself cannot run simulations). It starts with the report's
+  settings, writes only options that differ from the defaults, and warns about values
+  outside the case's limits.
+* `render` gives a plain error message when the results file is missing or is not a
+  FreqResponse-Screen JSON file (it showed a Python traceback before).
+* PyPI page: links to the live demo, changelog, issues, discussions and both DOIs.
+* README animation re-recorded from the current dashboard.
+* **Dataset version 1.1:** a fifth configuration with a two-way battery.
+
+Two-way battery support was suggested in a LinkedIn discussion of the 0.2.0 release.
+Thank you to everyone who joined in; ideas for the next version are welcome in
+[GitHub Discussions](https://github.com/ishaibu/freqresponse-screen/discussions).
+
 ## 0.2.0
 
 New frequency support and realism options, a trend chart, a phone menu, a Colab

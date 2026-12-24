@@ -74,10 +74,18 @@ def run_record(scenario: Scenario, settings: Settings, with_sfr: bool = False,
            "dp_step_mw": round(res.dp_step_mw, 1) if res.status != "sim_fail" else None,
            "runtime_s": round(res.runtime_s, 2), "metrics": m.to_dict(),
            "h39_s": round(res.info.get("h39_s", float("nan")), 3)}
-    if settings.model.ffr_mw > 0 and ev.under_frequency:
+    mod = settings.model
+    if (mod.ffr_mw > 0 and ev.under_frequency) or (mod.ffr_charge_mw > 0 and not ev.under_frequency):
         trig = res.info.get("ffr_trigger_time_s")
         rec["ffr"] = {"triggered": bool(res.info.get("ffr_triggered")),
-                      "t_trigger_s": None if trig is None else round(trig, 3)}
+                      "t_trigger_s": None if trig is None else round(trig, 3),
+                      "mode": "discharge" if ev.under_frequency else "charge",
+                      "mw": mod.ffr_mw if ev.under_frequency else mod.ffr_charge_mw}
+    if res.p_storage_mw is not None and res.t is not None:
+        p = res.p_storage_mw
+        k = int(np.argmax(np.abs(p)))
+        rec["storage"] = {"peak_mw": round(float(p[k]), 1), "end_mw": round(float(p[-1]), 1),
+                          "discharge_limit_mw": mod.storage_mw, "charge_limit_mw": mod.storage_cmw}
     if trace:
         rec["trace"] = _trace(res, t_ev)
     if with_sfr and res.ok:

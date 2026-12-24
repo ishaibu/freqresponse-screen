@@ -173,5 +173,6 @@ def test_every_bus_has_a_position():
     buses = {int(b) for b in case.read_case()["Bus"]["idx"]}
     assert buses == set(netmap.positions())
     svg = netmap.render_svg()
-    assert svg.count("class='bus'") == 39
+    assert svg.count("class='bus'") + svg.count("class='bus unit'") == 39
+    assert svg.count("class='bus unit'") == 10                    # the ten machines
     assert svg.count("stroke-dasharray='5 4'") == int(case.read_case()["Line"]["trans"].sum())

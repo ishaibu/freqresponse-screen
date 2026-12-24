@@ -23,9 +23,11 @@ inverter-based resources (IBRs), such as solar, wind and battery plants, replace
 synchronous units and the system loses inertia and governor response.
 
 Use it to find the events and IBR shares where frequency response gets tight, to
-compare frequency support options (IBR droop, a fast frequency response battery,
-governor headroom, load damping), and to teach or learn how inertia, governors and
-droop shape a frequency event. Results open in an interactive dashboard.
+compare frequency support options (IBR droop, a two-way fast frequency response
+battery, battery storage in droop mode, governor headroom, load damping), and to teach or learn how inertia, governors and
+droop shape a frequency event. Results open in an interactive dashboard: play an event
+over time, select any unit on the network map to see what happens if it trips, and
+build the command for your next run.
 
 No install needed to try it: open the [live demo](https://ishaibu.github.io/freqresponse-screen/demo/)
 or run it in [Google Colab](https://colab.research.google.com/github/ishaibu/freqresponse-screen/blob/main/examples/colab_quickstart.ipynb).
@@ -83,6 +85,12 @@ freqresponse-screen run --event gen_loss --mw 800 --ibr-step 4 --ibr-support dro
 
 # Same event with a 200 MW fast frequency response (FFR) battery
 freqresponse-screen run --event gen_loss --mw 800 --ibr-step 5 --ffr-mw 200 --no-scan
+
+# Two-way battery: a 500 MW data-center trip with 200 MW of FFR charging above 60.2 Hz
+freqresponse-screen run --event load_trip --mw 500 --ffr-charge-mw 200 --no-scan
+
+# Battery storage in droop mode (200 MW both ways, 5 % droop) after a unit trip
+freqresponse-screen run --storage-mw 200 --no-scan
 
 # Realistic governor headroom (10 %) and load damping (1 % load per % frequency)
 freqresponse-screen run --gov-headroom 0.10 --load-damping 1.0 --no-scan
@@ -178,20 +186,34 @@ Grid-forming control is not modeled.
 
 ### Frequency support and headroom options
 
-All of these are off by default, so default results are the same as in version 0.1.
+All of these are off by default, so default results are the same as in versions 0.1 and 0.2.
 
 | Option | What it does |
 |---|---|
-| `--ffr-mw 200` (with `--ffr-bus`, `--ffr-trigger`, `--ffr-delay`, `--ffr-ramp`) | A dedicated fast frequency response (FFR) battery. When the frequency first falls below the trigger (default 59.8 Hz), it starts injecting after the delay (default 0.1 s) and reaches full output after the ramp (default 0.15 s), held to the end of the run. Under-frequency events only |
+| `--ffr-mw 200` (with `--ffr-bus`, `--ffr-trigger`, `--ffr-delay`, `--ffr-ramp`) | A dedicated fast frequency response (FFR) battery. When the frequency first falls below the trigger (default 59.8 Hz), it starts injecting after the delay (default 0.1 s) and reaches full output after the ramp (default 0.15 s), held to the end of the run. Discharges after under-frequency events |
+| `--ffr-charge-mw 200` (with `--ffr-over-trigger`) | Two-way FFR: the same battery charges after over-frequency events (such as a large data-center trip). When the frequency first rises above the over-frequency trigger (default 60.2 Hz, a generic screening value), it starts charging with the same delay and ramp |
+| `--storage-mw 200` (with `--storage-charge-mw`, `--storage-bus`, `--storage-droop`, `--storage-deadband`) | Battery storage in droop mode: idle before the event, then discharges when frequency falls and charges when it rises, in proportion to the deviation beyond the deadband (default 5 % droop, 36 mHz deadband, bus 16). The charge limit defaults to the discharge limit |
 | `--gov-headroom 0.10` | Limits each governor to 10 % of its unit's rating above its pre-event output (default: the published valve limits, which are wide) |
 | `--load-damping 1.0` | Load frequency damping: 1 % load change per 1 % frequency change (default 0) |
 
-How FFR is simulated: an under-frequency event is run once without FFR to find when
-the center-of-inertia frequency first crosses the trigger, then again with the
-battery switched on from that time. Up to the trigger both runs are identical, so
-this equals a battery acting on the measured frequency. The battery is five equal
-power injections switched on in steps over the ramp time; it has no state-of-charge,
-current or reactive-power limits.
+How FFR is simulated: an event is run once without FFR to find when the
+center-of-inertia frequency first crosses the trigger (below nominal for
+under-frequency events, above nominal for over-frequency events), then again with the
+battery switched from that time. Up to the trigger both runs are identical, so this
+equals a battery acting on the measured frequency. The battery is five equal power
+steps switched on over the ramp time; it has no state-of-charge, current or
+reactive-power limits. Why both directions: losing generation pulls frequency down,
+losing a large load pushes it up, and a battery's controls have to be set for both
+before the event.
+
+How storage droop is simulated: a generic battery plant (REGCA1 + REECA1 + REPCA1) with
+zero output before the event, on its own bus behind a step-up transformer, with
+closed-loop droop in both directions and output limited to the discharge and charge
+limits. Its reactive power is held constant, so it adds only its active-power droop.
+ANDES 2.0.0's REECA1 model cannot charge (its lower active-current limit is fixed at
+zero), so the tool sets that limit to the negative current limit for this plant only.
+State of charge is not modeled. FFR is a pre-set step (fast, fixed size); storage
+droop is proportional (it grows with the deviation): the two can be used together.
 
 Load damping is applied as an equal per-unit damping on the synchronous machines in
 service, which has the same effect on the system frequency as frequency-dependent
@@ -282,6 +304,17 @@ independent model:
   crosses the trigger; the settling deviation shrinks by about (ΔP − P_FFR) / ΔP; and
   ANDES agrees with the low-order model (which finds its own trigger time) on
   settling within 0.03 Hz.
+* **Two-way FFR**: the same checks for charging after a 600 MW load trip (trigger
+  60.1 Hz in the test): identical up to the trigger, the trigger time where the run
+  without FFR crosses it, the settling rise shrinking by about (|ΔP| − P_charge) / |ΔP|,
+  and agreement with the low-order model within 0.03 Hz. A load trip that stays below
+  the trigger does not charge, and charging is ignored for under-frequency events.
+* **Storage droop**: the battery is idle before the event; its steady output matches the
+  droop hand calculation (|Δf| − deadband) / (R × f₀) × rating within 3 % in both
+  directions (discharging after the bus 38 unit trip, charging after the 600 MW load
+  trip); the settling shift matches its output divided by the system's effective gain;
+  the charge limit holds (3 MW in the test); a 1 MW battery changes nothing; and ANDES
+  agrees with the low-order model on settling within 0.03 Hz.
 
 The dashboard's Validation view shows the same checks for the main event.
 
@@ -300,6 +333,9 @@ The dashboard's Validation view shows the same checks for the main event.
 * IBR models are generic with illustrative parameters; no grid-forming control.
 * The FFR battery is idealized: no state-of-charge, current or reactive-power limits;
   it acts on the center-of-inertia frequency, not a local measurement.
+* The storage battery uses generic models with illustrative parameters; no state of
+  charge, inertia or grid-forming control, and no voltage control (constant reactive
+  power).
 * Generation loss of a chosen size is a load pickup at one bus, not a specific unit.
 * With many units replaced, large events can cause loss of synchronism or voltage
   problems near the event; these are reported (flag or watch) rather than hidden.
@@ -309,8 +345,8 @@ The dashboard's Validation view shows the same checks for the main event.
 ## Dataset
 
 All the scans behind the demo and the frequency support comparisons (base case, IBR
-droop, a 200 MW FFR battery, and realistic headroom with load damping: 4 × 140
-simulations) are published on Zenodo as CSV and JSON with a data dictionary:
+droop, a 200 MW FFR battery, realistic headroom with load damping, and, from version
+1.1, a two-way battery: 5 × 140 simulations) are published on Zenodo as CSV and JSON with a data dictionary:
 [doi:10.5281/zenodo.25109331](https://doi.org/10.5281/zenodo.25109331).
 
 ## Run it in Google Colab
@@ -325,7 +361,7 @@ support options in your browser, without installing anything.
 |---|---|
 | COI | Center of inertia |
 | CSV | Comma-separated values |
-| FFR | Fast frequency response: a fast power injection (for example from a battery) triggered when frequency falls |
+| FFR | Fast frequency response: a fast, pre-set power change from a battery when frequency crosses a trigger (injection when it falls; charging when it rises, in two-way FFR) |
 | H | Inertia constant (seconds) |
 | IBR | Inverter-based resource |
 | IEEE | Institute of Electrical and Electronics Engineers |
@@ -343,12 +379,12 @@ support options in your browser, without installing anything.
 If you use FreqResponse-Screen, please cite it, and the dataset if you use it:
 
 > Ibrahim, S. (2026). *FreqResponse-Screen: frequency response screening as
-> inverter-based resources replace synchronous generators* (Version 0.2.0) [Computer
+> inverter-based resources replace synchronous generators* (Version 0.3.0) [Computer
 > software]. Zenodo. https://doi.org/10.5281/zenodo.24898826
 
 > Ibrahim, S. (2026). *FreqResponse-Screen: frequency response scans of the IEEE
-> 39-bus system as inverter-based resources replace synchronous generators* (Version 1.0)
-> [Data set]. Zenodo. https://doi.org/10.5281/zenodo.25109332
+> 39-bus system as inverter-based resources replace synchronous generators* (Version 1.1)
+> [Data set]. Zenodo. https://doi.org/10.5281/zenodo.25109331
 
 These DOIs always point to the latest version; each version also has its own DOI on its
 Zenodo page. GitHub's "Cite this repository" button (from

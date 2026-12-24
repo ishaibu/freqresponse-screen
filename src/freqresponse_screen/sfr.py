@@ -2,7 +2,9 @@
 
 One aggregate rotating mass, every in-service governor as its own TGOV1-type
 block (valve lag with limits, lead-lag, droop R, optional deadband),
-and IBR droop as a first-order lag. No network, no voltage, no load damping.
+IBR and storage droop as first-order lags with output limits, and the FFR
+battery as the same five-step staircase in either direction. No network, no
+voltage.
 It is built from the case tables, not from the ANDES run; the only input taken
 from the ANDES run is the size of the electrical power step the machines see
 (which depends on the load model and voltage).
@@ -57,11 +59,17 @@ def build(scenario, settings: Settings):
             ibrs.append(dict(sn=i["mva"], k=100.0 / model.ibr_droop_pct, tau=tau,
                              up=(i["pmax_pu"] - i["mw"] / i["mva"]) * i["mva"],
                              dn=i["mw"], db=model.ibr_deadband_hz / f0))
+    if model.storage_on:
+        ibrs.append(dict(sn=model.storage_rating_mw, k=100.0 / model.storage_droop_pct,
+                         tau=(1 + DROOP_KPG) / DROOP_KIG, up=model.storage_mw,
+                         dn=model.storage_cmw, db=model.storage_deadband_hz / f0))
     ek = sum(u["h"] * u["sn"] for u in units)
     ffr = None
+    common = dict(delay=model.ffr_delay_s, ramp=model.ffr_ramp_s)
     if model.ffr_mw > 0 and scenario.event.under_frequency:
-        ffr = dict(mw=model.ffr_mw, trigger=model.ffr_trigger_hz, delay=model.ffr_delay_s,
-                   ramp=model.ffr_ramp_s)
+        ffr = dict(mw=model.ffr_mw, trigger=model.ffr_trigger_hz, above=False, **common)
+    elif model.ffr_charge_mw > 0 and not scenario.event.under_frequency:
+        ffr = dict(mw=-model.ffr_charge_mw, trigger=model.ffr_over_trigger_hz, above=True, **common)
     return dict(units=units, ibrs=ibrs, ek=ek, f0=f0,
                 damp=info.get("load_damping_mw_per_pu", 0.0), ffr=ffr)
 
@@ -71,14 +79,16 @@ def simulate(params, dp_mw, t_end=19.0):
 
     With FFR, the model is solved twice like the main simulation: first without
     FFR to find its own trigger time, then with the battery's staircase
-    injection (same five steps) from that time."""
+    injection (same five steps) from that time; for an over-frequency event
+    the battery charges instead (two-way FFR)."""
     t, f = _simulate(params, dp_mw, t_end, None)
     ffr = params.get("ffr")
     if ffr:
-        below = np.nonzero(f < ffr["trigger"])[0]
-        if below.size:
-            k = int(below[0])
-            tc = float(t[k - 1] + (f[k - 1] - ffr["trigger"]) * (t[k] - t[k - 1]) / (f[k - 1] - f[k]))
+        crossed = (f > ffr["trigger"]) if ffr.get("above") else (f < ffr["trigger"])
+        hit = np.nonzero(crossed)[0]
+        if hit.size:
+            k = int(hit[0])
+            tc = float(t[k - 1] + (ffr["trigger"] - f[k - 1]) * (t[k] - t[k - 1]) / (f[k] - f[k - 1]))
             t, f = _simulate(params, dp_mw, t_end, tc)
     return t, f
 

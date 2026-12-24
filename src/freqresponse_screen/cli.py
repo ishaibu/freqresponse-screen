@@ -32,6 +32,11 @@ def _settings(args):
                             ("ffr_mw", "ffr_mw", m), ("ffr_bus", "ffr_bus", m),
                             ("ffr_trigger", "ffr_trigger_hz", m), ("ffr_delay", "ffr_delay_s", m),
                             ("ffr_ramp", "ffr_ramp_s", m),
+                            ("ffr_charge_mw", "ffr_charge_mw", m),
+                            ("ffr_over_trigger", "ffr_over_trigger_hz", m),
+                            ("storage_mw", "storage_mw", m), ("storage_charge_mw", "storage_charge_mw", m),
+                            ("storage_bus", "storage_bus", m), ("storage_droop", "storage_droop_pct", m),
+                            ("storage_deadband", "storage_deadband_hz", m),
                             ("overfreq", "overfreq_limit_hz", c)):
         val = getattr(args, name, None)
         if val is not None:
@@ -112,8 +117,22 @@ def cmd_run(args) -> int:
 
 def cmd_render(args) -> int:
     from . import dashboard
-    with open(args.results, encoding="utf-8") as fh:
-        results = json.load(fh)
+    try:
+        with open(args.results, encoding="utf-8") as fh:
+            results = json.load(fh)
+    except FileNotFoundError:
+        print(f"error: results file not found: {args.results}\n"
+              "Save results with 'freqresponse-screen run --json results.json', "
+              "then render that file.", file=sys.stderr)
+        return 2
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        print(f"error: {args.results} is not a FreqResponse-Screen JSON results file",
+              file=sys.stderr)
+        return 2
+    if not isinstance(results, dict) or "main" not in results or "settings" not in results:
+        print(f"error: {args.results} is not a FreqResponse-Screen JSON results file",
+              file=sys.stderr)
+        return 2
     with open(args.out, "w", encoding="utf-8") as fh:
         fh.write(dashboard.render(results))
     print(f"Dashboard written to {os.path.abspath(args.out)}")
@@ -150,6 +169,17 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--ffr-trigger", type=float, help="FFR trigger frequency, Hz (default 59.8)")
     r.add_argument("--ffr-delay", type=float, help="FFR start delay after the trigger, s (default 0.1)")
     r.add_argument("--ffr-ramp", type=float, help="FFR ramp to full output, s (default 0.15)")
+    r.add_argument("--ffr-charge-mw", type=float,
+                   help="two-way FFR: battery charging after over-frequency events, MW (default 0 = off)")
+    r.add_argument("--ffr-over-trigger", type=float,
+                   help="FFR over-frequency trigger, Hz (default 60.2)")
+    r.add_argument("--storage-mw", type=float,
+                   help="battery storage in droop mode, discharge limit, MW (default 0 = off)")
+    r.add_argument("--storage-charge-mw", type=float,
+                   help="storage charge limit, MW (default: same as --storage-mw)")
+    r.add_argument("--storage-bus", type=int, help="storage bus (default 16)")
+    r.add_argument("--storage-droop", type=float, help="storage droop, %% (default 5)")
+    r.add_argument("--storage-deadband", type=float, help="storage deadband, Hz (default 0.036)")
     r.add_argument("--ufls", type=float, help="first UFLS step, Hz (default 59.5)")
     r.add_argument("--overfreq", type=float, help="over-frequency limit, Hz (default 60.5)")
     r.add_argument("--t-end", type=float, help="simulated time, s (default 20)")

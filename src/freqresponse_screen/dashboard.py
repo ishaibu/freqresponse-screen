@@ -12,7 +12,9 @@ import json
 from html import escape
 
 from . import __version__
+from .case import read_case
 from .netmap import render_svg
+from .settings import Settings
 
 TOOL = "FreqResponse-Screen"
 TAGLINE = "Frequency response dashboard"
@@ -133,6 +135,37 @@ ul.reasons{margin:6px 0 0;padding-left:20px;font-size:14px}
 .dfoot a{color:var(--accent);text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere}
 .narrow{display:none}
 .disc{border-left:4px solid var(--wk);background:var(--wkbg);padding:10px 14px;border-radius:6px;font-size:13px;margin-top:14px}
+.phead{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:6px}.phead h2{margin:0}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden}
+.seg button{font:inherit;font-size:12.5px;background:var(--bg);color:var(--fg);border:0;padding:5px 10px;cursor:pointer}
+.seg button+button{border-left:1px solid var(--line)}.seg button[aria-pressed=true]{background:var(--accent);color:#fff}
+.netmap g.bus{cursor:pointer;outline:none}.netmap .hit{fill:transparent}
+.netmap g.bus:hover .num,.netmap g.bus:focus-visible .num{fill:var(--fg);font-weight:700}
+.netmap g.bus:focus-visible .hit{stroke:var(--mark);stroke-width:2}
+.netmap g.picked .hit{stroke:var(--accent);stroke-width:2.5;stroke-dasharray:4 3}
+.netmap .sym{font-size:17px;font-weight:700;paint-order:stroke;stroke:var(--card);stroke-width:3px}
+.netmap.trips .sym.ok{fill:var(--ok)}.netmap.trips .sym.wk{fill:var(--wk)}.netmap.trips .sym.vw{fill:var(--vw)}.netmap.trips .sym.na{fill:var(--muted)}
+.netmap.trips g.unit .node.gen{stroke-width:3}.netmap.trips g.unit.ok .node.gen{stroke:var(--ok)}.netmap.trips g.unit.wk .node.gen{stroke:var(--wk)}.netmap.trips g.unit.vw .node.gen{stroke:var(--vw)}
+.netmap.trips g.ev .halo{opacity:0;animation:none}
+.netmap .batt rect{fill:var(--bg);stroke:var(--accent);stroke-width:2}.netmap .batt .bt{fill:var(--accent)}
+.netmap .batt text{font-size:13px;font-weight:700;fill:var(--accent);paint-order:stroke;stroke:var(--card);stroke-width:3px}
+.lgd i.bat{width:14px;height:9px;border:2px solid var(--accent);border-radius:2px;background:none}
+.mapinfo{margin:6px 0 0;font-size:13px;min-height:2.6em;padding:6px 10px;border-left:3px solid var(--accent);background:var(--card);border-radius:4px}
+.play{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:2px 0 4px}
+.play button{font:inherit;font-size:12.5px;border:1px solid var(--line);background:var(--bg);color:var(--fg);border-radius:6px;padding:4px 10px;cursor:pointer}
+.play button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.play .ro{font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.chart .pdot{fill:var(--accent);stroke:var(--bg);stroke-width:2}.chart .pcur{stroke:var(--accent);stroke-width:1;stroke-dasharray:3 3}
+.htrend .fl.draw{stroke-dasharray:3000;stroke-dashoffset:3000;animation:draw 1.1s ease .1s forwards}
+.note.warn{color:var(--wk)}
+.tp{transform-box:fill-box;transform-origin:center;animation:pop .45s ease both}
+.cform{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px 14px;margin:8px 0}
+.cform label{display:flex;flex-direction:column;font-size:12px;color:var(--muted);gap:3px}
+.cform input,.cform select{font:inherit;font-size:13px;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:5px 7px;min-width:0}
+.cform input:disabled{opacity:.45}.cform .ck{flex-direction:row;align-items:center;gap:6px;color:var(--fg)}
+.cform fieldset{grid-column:1/-1;border:1px solid var(--line);border-radius:8px;padding:8px 10px;display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px 14px;margin:0}
+.cform legend{font-size:12.5px;font-weight:600;color:var(--fg);padding:0 4px}
+.cout{display:flex;gap:8px;align-items:flex-start}.cout pre{flex:1;margin:0;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:8px 10px;white-space:pre-wrap;word-break:break-word;font-size:12.5px;min-width:0}
 @keyframes fade{from{opacity:0}}
 @keyframes rise{from{opacity:0;transform:translateY(8px)}}
 @keyframes pop{0%{transform:scale(0)}70%{transform:scale(1.3)}100%{transform:scale(1)}}
@@ -167,6 +200,7 @@ ul.reasons{margin:6px 0 0;padding-left:20px;font-size:14px}
 .kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .card{min-width:0;padding:8px 10px}.card .v{font-size:19px;overflow-wrap:anywhere}.card .k{font-size:10.5px}
 .card:last-child:nth-child(odd){grid-column:1/-1}
+.cout{flex-direction:column}.cout .dbtn{align-self:flex-end}.seg button{padding:5px 8px}
 .wide{display:none}.narrow{display:inline}li.narrow{display:list-item}
 .panel{padding:12px}
 .heatwrap{overflow-x:auto}
@@ -185,6 +219,7 @@ body{background:#fff;font-size:12px}
 *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 *,*::before,*::after{animation:none!important;transition:none!important}.chart .draw{stroke-dasharray:none;stroke-dashoffset:0}
 .netmap g.ev .halo{opacity:1}
+.play,#map-mode,#cmdb,.mapinfo{display:none!important}
 .wide{display:inline!important}li.wide{display:list-item!important}.narrow{display:none!important}.dfoot a{color:inherit;text-decoration:none}
 }
 """
@@ -196,6 +231,9 @@ var qa=function(s,r){return Array.prototype.slice.call((r||document).querySelect
 var D=JSON.parse(q('#frs-data').textContent), C=D.settings.criteria, F0=C.f_nominal_hz;
 var CLS={ok:'ok',watch:'wk',flag:'vw',not_solved:'na'}, SYM={ok:'✓',watch:'!',flag:'✕',not_solved:'–'};
 var NAME={ok:'OK',watch:'Watch',flag:'Flag',not_solved:'Not solved'};
+var EX=JSON.parse(q('#frs-extra').textContent), UNITS=EX.units, DEF=EX.defaults;
+var RM=window.matchMedia?window.matchMedia('(prefers-reduced-motion: reduce)').matches:false;
+var MAPMODE='event', PICKED=null;
 function esc(s){return String(s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
 function fx(v,d){return (v===null||v===undefined||isNaN(v))?'–':Number(v).toFixed(d);}
 function pill(st){return "<span class='pill "+CLS[st]+"'>"+SYM[st]+' '+NAME[st]+"</span>";}
@@ -256,7 +294,52 @@ function chart(el,rec,opts){
     s+="<circle class='ext' cx='"+ex.toFixed(1)+"' cy='"+ey.toFixed(1)+"' r='5' style='stroke:var(--"+cls+")'/>";
     if(ep) s+="<text x='"+ep[0].toFixed(1)+"' y='"+ep[1].toFixed(1)+"' text-anchor='"+ep[2]+"' style='fill:var(--fg);font-weight:600'>"+et+"</text>";
     else el2="<span><i class='ci' style='background:var(--"+cls+")'></i>"+et+"</span>";}
-  el.innerHTML=s+"</svg><div class='lgd'><span><i></i>ANDES simulation (center-of-inertia frequency)</span>"+(rec.sfr?"<span><i class='d'></i>Low-order model check</span>":"")+"<span><i class='r'></i>"+lg+"</span>"+el2+"</div>";
+  if(el._stop) el._stop();
+  el.innerHTML="<div class='play'><button type='button' class='pb' aria-label='Play the event: draw the frequency over time'>▶ Play event</button><span class='ro' aria-live='off'></span></div>"
+    +s+"</svg><div class='lgd'><span><i></i>ANDES simulation (center-of-inertia frequency)</span>"+(rec.sfr?"<span><i class='d'></i>Low-order model check</span>":"")+"<span><i class='r'></i>"+lg+"</span>"+el2+"</div>";
+  player(el,rec,X,Y,t0,t1,T,H-B);
+}
+// Play the event: the curve grows with time, a dot follows it, and a readout shows
+// the time, frequency and RoCoF over the last window; it pauses briefly at the nadir or zenith.
+function fAt(tr,t){var a=tr.t,f=tr.f; if(t<=a[0]) return f[0]; if(t>=a[a.length-1]) return f[f.length-1];
+  var lo=0,hi=a.length-1; while(hi-lo>1){var mid=(lo+hi)>>1; if(a[mid]<=t) lo=mid; else hi=mid;}
+  return f[lo]+(f[hi]-f[lo])*(t-a[lo])/(a[hi]-a[lo]);}
+function player(el,rec,X,Y,t0,t1,yTop,yBot){
+  var tr=rec.trace, svg=q('svg',el), line=q('polyline.fl',el), btn=q('.play .pb',el), ro=q('.play .ro',el), m=rec.metrics;
+  if(!svg||!line||!btn) return;
+  var full=line.getAttribute('points'), NS='http://www.w3.org/2000/svg', raf=null, dot=null, cur=null;
+  var dur=Math.max(3500,(t1-t0)*210), hold=m.extreme_hz!==null?900:0, W=C.rocof_window_s;
+  function mk(tag,cls){var e=document.createElementNS(NS,tag);e.setAttribute('class',cls);svg.appendChild(e);return e;}
+  function readout(t){var f=fAt(tr,t), txt='t = '+fx(Math.max(t,0),2)+' s · f = '+fx(f,3)+' Hz';
+    if(t>=W) txt+=' · RoCoF (last '+W+' s) '+sgn((f-fAt(tr,t-W))/W,3)+' Hz/s';
+    ro.textContent=txt;}
+  function frame(ts){
+    var t=ts<0?t0:t0+ts*(t1-t0), pts=[];
+    for(var i=0;i<tr.t.length&&tr.t[i]<=t;i++) pts.push(X(tr.t[i]).toFixed(1)+','+Y(tr.f[i]).toFixed(1));
+    var f=fAt(tr,t); pts.push(X(t).toFixed(1)+','+Y(f).toFixed(1));
+    line.setAttribute('points',pts.join(' '));
+    dot.setAttribute('cx',X(t).toFixed(1)); dot.setAttribute('cy',Y(f).toFixed(1));
+    cur.setAttribute('x1',X(t).toFixed(1)); cur.setAttribute('x2',X(t).toFixed(1));
+    readout(t);}
+  function stop(done){if(raf) cancelAnimationFrame(raf); raf=null; btn.classList.remove('on');
+    btn.textContent=done?'↺ Replay':'▶ Play event'; line.setAttribute('points',full);
+    if(dot){dot.remove();dot=null;} if(cur){cur.remove();cur=null;}}
+  el._stop=function(){stop(false);};
+  btn.addEventListener('click',function(){
+    if(raf){stop(false);ro.textContent='';return;}
+    line.classList.remove('draw'); line.style.strokeDasharray='none';
+    cur=mk('line','pcur'); cur.setAttribute('y1',yTop); cur.setAttribute('y2',yBot);
+    dot=mk('circle','pdot'); dot.setAttribute('r','5.5');
+    btn.classList.add('on'); btn.textContent='■ Stop';
+    var tx=m.t_extreme_s, fracX=tx===null||tx===undefined?2:(tx-t0)/(t1-t0), start=null, held=0, holding=false, hs=0;
+    function step(now){
+      if(start===null) start=now;
+      var el2=now-start-held, frac=el2/dur;
+      if(!holding&&hold&&frac>=fracX&&hs===0){holding=true;hs=now;}
+      if(holding){frame(fracX); if(now-hs>=hold){holding=false;held+=now-hs;hs=-1;} raf=requestAnimationFrame(step); return;}
+      if(frac>=1){frame(1); stop(true); readout(t1); return;}
+      frame(frac); raf=requestAnimationFrame(step);}
+    raf=requestAnimationFrame(step);});
 }
 // Place a text label where it does not cross the plotted curves, points or other labels.
 // segs: [[x1,y1,x2,y2],...]; dots: [[x,y,r],...]; boxes: placed label boxes (updated).
@@ -285,6 +368,10 @@ function lineCands(y,L,R,above,below){ // right, left and middle, above then bel
 function niceStep(x){var p=Math.pow(10,Math.floor(Math.log10(x))), n=x/p; return (n<1.5?1:n<3?2:n<7?5:10)*p;}
 
 // ---------------- details ----------------
+var BATT=(function(){var m=D.settings.model,p=[];
+  if(m.ffr_mw>0||m.ffr_charge_mw>0) p.push('FFR battery at bus '+m.ffr_bus);
+  if(m.storage_mw>0||m.storage_charge_mw>0) p.push('storage (droop) at bus '+m.storage_bus);
+  return p.length?' Battery symbol: '+p.join('; ')+'.':'';})();
 function detail(el,rec){
   var m=rec.metrics, h="<h3>"+esc(rec.event.label)+" · "+(rec.step?rec.step+" unit"+(rec.step>1?'s':'')+" replaced by IBRs ("+fx(rec.ibr_share_pct,1)+"% of generation)":"no IBR replacement")+" "+pill(m.status)+"</h3>";
   h+="<div class='dgrid'>"+[
@@ -293,19 +380,27 @@ function detail(el,rec){
     ['Margin',m.margin_hz===null?'–':sgn(m.margin_hz,3)+' Hz'],['Event size',fx(rec.event.mw,0)+' MW'],
     ['Power step seen',rec.dp_step_mw===null?'–':fx(rec.dp_step_mw,0)+' MW'],['Inertia online',fx(rec.ek_mws/1000,1)+' GW·s'],
     ['Lowest V at end',m.v_end_min_pu?fx(m.v_end_min_pu,3)+' pu (bus '+m.v_end_min_bus+')':'–']
-  ].concat(rec.ffr?[['FFR battery',rec.ffr.triggered?'triggered '+fx(rec.ffr.t_trigger_s,2)+' s after the event':'not triggered']]:[]).map(function(a){return "<div><span>"+a[0]+"</span><b>"+a[1]+"</b></div>";}).join('')+"</div>";
+  ].concat(rec.ffr?[['FFR battery'+(rec.ffr.mode?' ('+rec.ffr.mode+')':''),rec.ffr.triggered?'triggered '+fx(rec.ffr.t_trigger_s,2)+' s after the event':'not triggered']]:[]).concat(rec.storage?[['Storage droop, peak / end',sgn(rec.storage.peak_mw,1)+' / '+sgn(rec.storage.end_mw,1)+' MW ('+(rec.storage.end_mw<0?'charging':'discharging')+')']]:[]).map(function(a){return "<div><span>"+a[0]+"</span><b>"+a[1]+"</b></div>";}).join('')+"</div>";
   h+="<ul class='reasons'>"+m.reasons.map(function(r){return '<li>'+esc(r)+'</li>';}).join('')+"</ul>";
   el.innerHTML=h;
 }
+function unitTrip(b){return D.unit_trips.filter(function(r){return r.event.bus===b;})[0];}
 function mark(rec){
-  var ev=rec.event, st=CLS[rec.metrics.status], units=rec.ibr_units||[];
-  qa('.netmap g.bus').forEach(function(g){var b=+g.dataset.bus;
-    g.classList.toggle('ibr',units.indexOf(b)>=0);
-    q('.tag',g).textContent=units.indexOf(b)>=0?'IBR':'';
+  rec=rec||D.main; var trips=MAPMODE==='trips', ev=rec.event, st=CLS[rec.metrics.status];
+  var units=trips?(D.main.ibr_units||[]):(rec.ibr_units||[]), svg=q('.netmap');
+  if(svg) svg.classList.toggle('trips',trips);
+  qa('.netmap g.bus').forEach(function(g){var b=+g.dataset.bus, ibr=units.indexOf(b)>=0;
+    g.classList.toggle('ibr',ibr);
+    q('.tag',g).textContent=ibr?'IBR':'';
     g.classList.remove('ev','ok','wk','vw','na');
-    if(b===ev.bus){g.classList.add('ev',st);}
-    q('title',g).textContent='Bus '+b+(units.indexOf(b)>=0?' · unit replaced by an IBR':'')+(b===ev.bus?' · event: '+ev.label:'');});
-  var n=q('#map-note'); if(n) n.textContent='Event at bus '+ev.bus+' (pulsing ring, bold number). '+(units.length?'Units shown as filled diamonds marked IBR were replaced: buses '+units.join(', ')+'.':'No unit replaced by IBRs.');
+    var sy=q('.sym',g), r=trips?unitTrip(b):null;
+    if(sy){sy.textContent=r?SYM[r.metrics.status]:''; sy.setAttribute('class','sym'+(r?' '+CLS[r.metrics.status]:''));}
+    if(r) g.classList.add(CLS[r.metrics.status]);
+    else if(!trips&&b===ev.bus) g.classList.add('ev',st);
+    q('title',g).textContent='Bus '+b+(ibr?' · unit replaced by an IBR':'')+(r?' · if it trips: '+NAME[r.metrics.status]:'')+(!trips&&b===ev.bus?' · event: '+ev.label:'');});
+  var n=q('#map-note'); if(!n) return;
+  if(trips) n.textContent='Each unit is marked with the result if it alone trips (✓ OK, ! watch, ✕ flag), with '+D.main_step+' unit(s) replaced by IBRs, as in Unit trips. Generator 39 represents the rest of the interconnection and is not tripped.'+BATT;
+  else n.textContent='Event at bus '+ev.bus+' (pulsing ring, bold number). '+(units.length?'Units shown as filled diamonds marked IBR were replaced: buses '+units.join(', ')+'.':'No unit replaced by IBRs.')+BATT;
 }
 function kpis(rec){
   var m=rec.metrics, ms=CLS[m.margin_status]||'na', rs=CLS[m.rocof_status]||'na';
@@ -315,9 +410,22 @@ function kpis(rec){
     [rec.event.under?'Margin to first <abbr title="underfrequency load shedding">UFLS</abbr> step':'Margin to over-freq. limit',m.margin_hz===null?'–':sgn(m.margin_hz,3)+' Hz',ms,'threshold '+fx(rec.event.under?C.ufls_first_step_hz:C.overfreq_limit_hz,2)+' Hz'],
     ['Screening result',SYM[m.status]+' '+NAME[m.status],CLS[m.status],rec.step?fx(rec.ibr_share_pct,1)+'% IBR share':'no IBR replacement']];
   q('#kpis').innerHTML=cards.map(function(c){return "<div class='card'><div class='k'>"+c[0]+"</div><div class='v "+c[2]+"'>"+c[1]+"</div><div class='s'>"+c[3]+"</div></div>";}).join('');
+  countUp();
 }
-function focus(rec){kpis(rec);detail(q('#ov-detail'),rec);chart(q('#ov-chart'),rec);mark(rec);
-  q('#ov-title').textContent=rec===D.main?'Main event':'Selected event';}
+// Summary values count up to their result (frequencies from nominal, others from zero).
+function countUp(){
+  if(RM) return;
+  qa('#kpis .v').forEach(function(v){
+    var mt=/^([+\-]?)(\d+)\.(\d+)(.*)$/.exec(v.textContent); if(!mt) return;
+    var sign=mt[1], dec=mt[3].length, to=parseFloat(mt[2]+'.'+mt[3]), suf=mt[4];
+    var from=to>40?F0:0, t0=null, d=700;
+    function f(now){if(t0===null) t0=now; var k=Math.min(1,(now-t0)/d), e=1-Math.pow(1-k,3);
+      v.textContent=sign+(from+(to-from)*e).toFixed(dec)+suf; if(k<1) requestAnimationFrame(f);}
+    requestAnimationFrame(f);});
+}
+var FOCUS=null;
+function focus(rec){FOCUS=rec;kpis(rec);detail(q('#ov-detail'),rec);chart(q('#ov-chart'),rec);mark(rec);
+  q('#ov-title').textContent=rec===D.main?'Main event':(rec.event.kind==='gen_trip'&&unitTrip(rec.event.bus)===rec?'Selected unit trip':'Selected event');}
 
 // ---------------- heat maps ----------------
 var METRIC={margin:['Margin (Hz)',function(m){return m.margin_hz;},3,'margin_status'],
@@ -338,7 +446,7 @@ function heat(scan,el,sel){
     var cls=st?CLS[st]:'neu', txt=m.status==='not_solved'?'–':(los?'sync'+(gb?(tr?'<br>':'·')+gb:''):(M[1]?fx(M[1](m),dec):SYM[m.status]));
     var sym=st&&M[1]&&st!=='not_solved'?(tr?'<br>':' ')+SYM[st]:'';
     var full=M[1]&&!los&&m.status!=='not_solved'?' ('+fx(M[1](m),M[2])+')':'';
-    return "<button class='cell "+cls+"' data-i='"+scan.cells.indexOf(c)+"' title='"+esc(c.event.label)+", "+s.share_pct.toFixed(1)+"% IBR: "+NAME[m.status]+full+(gb?" (generator at bus "+gb+" lost synchronism)":"")+"'>"+txt+sym+"</button>";}
+    return "<button class='cell "+cls+"' style='animation-delay:"+(s.step*35)+"ms' data-i='"+scan.cells.indexOf(c)+"' title='"+esc(c.event.label)+", "+s.share_pct.toFixed(1)+"% IBR: "+NAME[m.status]+full+(gb?" (generator at bus "+gb+" lost synchronism)":"")+"'>"+txt+sym+"</button>";}
   var h;
   if(!tr){
     h="<div class='heat hz' style='grid-template-columns:auto repeat("+steps.length+",minmax(46px,1fr))'><div class='hd'>Size</div>";
@@ -387,11 +495,11 @@ function tplot(cells,cur,get,label,lines,dec,stk){
     var p=placeLabel(l.l,11.5,lineCands(y,L,W-R,4,14),segs,dots,boxes,[L,T-2,W-R,H-B]);
     if(p) s+="<text x='"+p[0].toFixed(1)+"' y='"+p[1].toFixed(1)+"' text-anchor='"+p[2]+"' style='fill:var(--"+l.c+");font-weight:600'>"+esc(l.l)+"</text>";
     else leg.push(l);});
-  s+="<polyline class='fl' points='"+px.map(function(x,i){return x.toFixed(1)+','+py[i].toFixed(1);}).join(' ')+"'/>";
-  cells.forEach(function(c){var v=get(c.metrics); var x=X(c.ibr_share_pct);
+  s+="<polyline class='fl draw' points='"+px.map(function(x,i){return x.toFixed(1)+','+py[i].toFixed(1);}).join(' ')+"'/>";
+  cells.forEach(function(c,ci){var v=get(c.metrics); var x=X(c.ibr_share_pct);
     if(v===null||v===undefined){s+="<text x='"+x.toFixed(1)+"' y='"+(H-B-4)+"' text-anchor='middle' style='fill:var(--muted)'>×</text>";return;}
     var stt=c.metrics[stk]||'ok', y=Y(v);
-    s+="<circle cx='"+x.toFixed(1)+"' cy='"+y.toFixed(1)+"' r='"+(c.step===cur?7:4)+"' style='fill:var(--bg);stroke:var(--"+CLS[stt]+");stroke-width:"+(c.step===cur?3:2)+"'><title>"+fx(c.ibr_share_pct,1)+"% IBR: "+fx(v,dec)+"</title></circle>";});
+    s+="<circle class='tp' cx='"+x.toFixed(1)+"' cy='"+y.toFixed(1)+"' r='"+(c.step===cur?7:4)+"' style='animation-delay:"+(ci*90)+"ms;fill:var(--bg);stroke:var(--"+CLS[stt]+");stroke-width:"+(c.step===cur?3:2)+"'><title>"+fx(c.ibr_share_pct,1)+"% IBR: "+fx(v,dec)+"</title></circle>";});
   s+="</svg>";
   if(leg.length) s+="<div class='lgd'>"+leg.map(function(l){return "<span><i style='border-top:2px dashed var(--"+l.c+")'></i>"+esc(l.l)+" ("+fx(l.v,dec)+")</span>";}).join('')+"</div>";
   return s;
@@ -453,6 +561,135 @@ focus(D.main);
 var mainBadge=q('.nav button[data-view="overview"] .badge'); var ms=D.main.metrics.status;
 if(mainBadge&&(ms==='flag'||ms==='watch')){mainBadge.textContent='!';mainBadge.className='badge '+CLS[ms];}
 
+// ---------------- network map: hover, select, modes, battery ----------------
+(function(){
+  var svg=q('.netmap'), info=q('#map-info'); if(!svg||!info) return;
+  var dflt=info.textContent, units=D.main.ibr_units||[];
+  function scanAt(b){return D.scans.filter(function(sc){return sc.bus===b;});}
+  function describe(b){
+    var u=UNITS[String(b)], sc=scanAt(b), t;
+    if(u){var ibr=units.indexOf(b)>=0;
+      t='Bus '+b+': '+(b===39?'generator 39 (the rest of the interconnection)':(ibr?'unit replaced by an IBR':'synchronous unit'))
+        +' · rating '+fx(u.mva,0)+' MVA'+(u.mw!==null&&u.mw!==undefined?' · output '+fx(u.mw,0)+' MW':'')+(ibr?' · no inertia':' · H = '+fx(u.h,2)+' s')+'.';
+      var r=unitTrip(b);
+      if(r){var m=r.metrics; t+=' If it trips: '+(m.extreme_hz===null?m.reasons[0]:'nadir '+fx(m.extreme_hz,3)+' Hz, RoCoF '+fx(m.rocof_hz_s,3)+' Hz/s, margin '+sgn(m.margin_hz,3)+' Hz')+' → '+SYM[m.status]+' '+NAME[m.status]+'.';}
+      else if(b===39) t+=' It is not tripped in this tool.';
+    } else t='Bus '+b+': network bus.';
+    sc.forEach(function(x){t+=' Event bus of the '+(x.kind==='gen_loss'?'generation-loss':'load-trip')+' scan: select to open it.';});
+    var m0=D.settings.model;
+    if((m0.ffr_mw>0||m0.ffr_charge_mw>0)&&m0.ffr_bus===b) t+=' FFR battery here.';
+    if((m0.storage_mw>0||m0.storage_charge_mw>0)&&m0.storage_bus===b) t+=' Battery storage (droop) here.';
+    return t;}
+  function restore(){info.textContent=PICKED===null?dflt:describe(PICKED);}
+  function pick(g){var b=+g.dataset.bus, sc=scanAt(b), r=unitTrip(b);
+    qa('g.bus',svg).forEach(function(x){x.classList.remove('picked');});
+    PICKED=b; g.classList.add('picked'); info.textContent=describe(b);
+    if(r){focus(r);}
+    else if(sc.length&&!UNITS[String(b)]){show(sc[0].kind);window.scrollTo(0,0);}}
+  qa('g.bus',svg).forEach(function(g){
+    g.addEventListener('click',function(){pick(g);});
+    g.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();pick(g);}});
+    g.addEventListener('mouseenter',function(){info.textContent=describe(+g.dataset.bus);});
+    g.addEventListener('mouseleave',restore);
+    g.addEventListener('focus',function(){info.textContent=describe(+g.dataset.bus);});
+    g.addEventListener('blur',restore);});
+  qa('#map-mode button').forEach(function(b){b.addEventListener('click',function(){
+    MAPMODE=b.dataset.mode;
+    qa('#map-mode button').forEach(function(x){x.setAttribute('aria-pressed',x===b?'true':'false');});
+    mark(MAPMODE==='trips'?D.main:(FOCUS||D.main));});});
+  // battery symbol at the FFR and storage buses (shape and text, not color alone)
+  var m0=D.settings.model, bb={}, NS='http://www.w3.org/2000/svg', layer=q('g.batt',svg);
+  if(m0.ffr_mw>0||m0.ffr_charge_mw>0) bb[m0.ffr_bus]=(bb[m0.ffr_bus]||[]).concat('FFR');
+  if(m0.storage_mw>0||m0.storage_charge_mw>0) bb[m0.storage_bus]=(bb[m0.storage_bus]||[]).concat('storage');
+  Object.keys(bb).forEach(function(b){var g=q("g.bus[data-bus='"+b+"']",svg); if(!g||!layer) return;
+    var x=+g.dataset.x, y=+g.dataset.y, bx=x-34, by=y+14;
+    var gg=document.createElementNS(NS,'g'); gg.innerHTML="<rect x='"+bx+"' y='"+by+"' width='22' height='12' rx='2'/><rect class='bt' x='"+(bx+22)+"' y='"+(by+3.5)+"' width='3' height='5'/>"
+      +"<text x='"+(bx+11)+"' y='"+(by+27)+"' text-anchor='middle'>BESS</text><title>Battery at bus "+b+": "+bb[b].join(' and ')+"</title>";
+    layer.appendChild(gg);});
+  if(Object.keys(bb).length){var lg=q('#map-lgd'); if(lg) lg.insertAdjacentHTML('beforeend',"<span><i class='bat'></i>Battery (BESS: battery energy storage system)</span>");}
+})();
+
+// ---------------- command builder ----------------
+(function(){
+  var box=q('#cmdb'); if(!box) return;
+  var form=q('form',box), out=q('#cmd-text'), note=q('#cmd-note'), md=DEF.model, cd=DEF.criteria, m0=D.settings.model, c0=D.settings.criteria;
+  var EVBUS={gen_trip:38,gen_loss:16,load_trip:20};
+  var F=[
+    ['Event',[['event','Event','sel',[['gen_trip','Unit trip'],['gen_loss','Generation loss (size in MW)'],['load_trip','Load trip (size in MW)']],D.main.event.kind],
+      ['bus','Bus (unit trip: 30–38)','num',[1,39,1],D.main.event.bus],
+      ['mw','Event size, MW','num',[1,3000,10],D.main.event.kind==='gen_trip'?'':D.main.event.mw],
+      ['ibr_step','Units replaced by IBRs (0–9)','num',[0,9,1],D.main_step]]],
+    ['Scans and speed',[['scan','Run the two scans (140 simulations; slower)','chk',null,D.scans.length>0],
+      ['jobs','Parallel simulations','num',[1,32,1],1]]],
+    ['Frequency support',[['ibr_support','IBR frequency support','sel',[['none','none'],['droop','droop']],m0.ibr_support],
+      ['ibr_droop','IBR droop, %','num',[1,20,0.5],m0.ibr_droop_pct],
+      ['ffr_mw','FFR battery, discharge MW (0 = off)','num',[0,3000,10],m0.ffr_mw],
+      ['ffr_charge_mw','Two-way FFR, charge MW (0 = off)','num',[0,3000,10],m0.ffr_charge_mw||0],
+      ['ffr_bus','FFR bus','num',[1,39,1],m0.ffr_bus],
+      ['ffr_trigger','FFR trigger, Hz (below nominal)','num',[55,59.99,0.01],m0.ffr_trigger_hz],
+      ['ffr_over_trigger','FFR charge trigger, Hz (above nominal)','num',[60.01,65,0.01],m0.ffr_over_trigger_hz||md.ffr_over_trigger_hz],
+      ['storage_mw','Storage droop, discharge MW (0 = off)','num',[0,3000,10],m0.storage_mw||0],
+      ['storage_charge_mw','Storage charge MW (blank = same)','num',[0,3000,10],(m0.storage_charge_mw===undefined||m0.storage_charge_mw<0)?'':m0.storage_charge_mw],
+      ['storage_bus','Storage bus','num',[1,39,1],m0.storage_bus||md.storage_bus],
+      ['storage_droop','Storage droop, %','num',[1,20,0.5],m0.storage_droop_pct||md.storage_droop_pct]]],
+    ['System',[['gov_headroom','Governor headroom, fraction (blank = as published)','num',[0,1,0.01],m0.gov_headroom<0?'':m0.gov_headroom],
+      ['load_damping','Load damping, % per %','num',[0,5,0.1],m0.load_damping],
+      ['gov_deadband','Governor deadband, Hz','num',[0,0.5,0.001],m0.gov_deadband_hz],
+      ['h39','Generator 39 inertia','sel',[['standalone','standalone'],['as_published','as published']],m0.h39_mode]]],
+    ['Criteria (generic screening values)',[['ufls','First UFLS step, Hz','num',[55,59.99,0.01],c0.ufls_first_step_hz],
+      ['overfreq','Over-frequency limit, Hz','num',[60.01,65,0.01],c0.overfreq_limit_hz]]],
+    ['Output',[['out','Dashboard file','txt',null,'freqresponse_report.html'],['json','Also save results as JSON','chk',null,true]]]];
+  var DFLT={ibr_support:md.ibr_support,ibr_droop:md.ibr_droop_pct,ffr_mw:md.ffr_mw,ffr_charge_mw:md.ffr_charge_mw,ffr_bus:md.ffr_bus,
+    ffr_trigger:md.ffr_trigger_hz,ffr_over_trigger:md.ffr_over_trigger_hz,storage_mw:md.storage_mw,storage_bus:md.storage_bus,
+    storage_droop:md.storage_droop_pct,load_damping:md.load_damping,gov_deadband:md.gov_deadband_hz,h39:md.h39_mode,
+    ufls:cd.ufls_first_step_hz,overfreq:cd.overfreq_limit_hz,jobs:1,ibr_step:0,out:'freqresponse_report.html'};
+  var h='';
+  F.forEach(function(sec){h+="<fieldset><legend>"+esc(sec[0])+"</legend>";
+    sec[1].forEach(function(f){var id='cb-'+f[0], v=f[4];
+      if(f[2]==='sel') h+="<label for='"+id+"'>"+esc(f[1])+"<select id='"+id+"' name='"+f[0]+"'>"+f[3].map(function(o){return "<option value='"+o[0]+"'"+(o[0]===v?' selected':'')+">"+esc(o[1])+"</option>";}).join('')+"</select></label>";
+      else if(f[2]==='chk') h+="<label class='ck' for='"+id+"'><input type='checkbox' id='"+id+"' name='"+f[0]+"'"+(v?' checked':'')+">"+esc(f[1])+"</label>";
+      else if(f[2]==='txt') h+="<label for='"+id+"'>"+esc(f[1])+"<input type='text' id='"+id+"' name='"+f[0]+"' value='"+esc(v)+"'></label>";
+      else h+="<label for='"+id+"'>"+esc(f[1])+"<input type='number' id='"+id+"' name='"+f[0]+"' min='"+f[3][0]+"' max='"+f[3][1]+"' step='"+f[3][2]+"' value='"+(v===''||v===null||v===undefined?'':v)+"' inputmode='decimal'></label>";});
+    h+="</fieldset>";});
+  form.innerHTML=h;
+  function val(n){var e=form.elements[n]; if(!e) return null; if(e.type==='checkbox') return e.checked; return e.value.trim();}
+  function num(n){var v=val(n); return v===''||v===null?null:Number(v);}
+  function build(){
+    var ev=val('event'), a=['freqresponse-screen','run'], warn=[];
+    var mwi=form.elements.mw; mwi.disabled=ev==='gen_trip';
+    a.push('--event',ev);
+    var bus=num('bus'); if(bus!==null&&bus!==EVBUS[ev]) a.push('--bus',bus);
+    if(ev==='gen_trip'&&bus!==null&&(bus<30||bus>38)) warn.push('A unit trip needs a unit bus from 30 to 38.');
+    if(ev!=='gen_trip'){var mw=num('mw'); if(mw===null) warn.push('Enter the event size in MW.'); else a.push('--mw',mw);
+      if(ev==='load_trip'&&mw>610) warn.push('Load trips above about 610 MW exceed what generator 39 can serve before the event in this case.');}
+    var st=num('ibr_step'); if(st!==null&&st!==0) a.push('--ibr-step',st);
+    if(!val('scan')) a.push('--no-scan');
+    var j=num('jobs'); if(j!==null&&j!==1) a.push('--jobs',j);
+    [['ibr_support','--ibr-support'],['h39','--h39']].forEach(function(p){var v=val(p[0]); if(v!==DFLT[p[0]]) a.push(p[1],v);});
+    [['ibr_droop','--ibr-droop'],['ffr_mw','--ffr-mw'],['ffr_charge_mw','--ffr-charge-mw'],['ffr_bus','--ffr-bus'],['ffr_trigger','--ffr-trigger'],
+     ['ffr_over_trigger','--ffr-over-trigger'],['storage_mw','--storage-mw'],['storage_bus','--storage-bus'],['storage_droop','--storage-droop'],
+     ['load_damping','--load-damping'],['gov_deadband','--gov-deadband'],['ufls','--ufls'],['overfreq','--overfreq']].forEach(function(p){
+       var v=num(p[0]); if(v!==null&&Math.abs(v-DFLT[p[0]])>1e-9) a.push(p[1],v);});
+    var sc=num('storage_charge_mw'); if(sc!==null) a.push('--storage-charge-mw',sc);
+    var gh=num('gov_headroom'); if(gh!==null) a.push('--gov-headroom',gh);
+    if(val('ibr_support')==='none'&&Math.abs((num('ibr_droop')||0)-DFLT.ibr_droop)>1e-9) warn.push('IBR droop applies only when IBR frequency support is droop.');
+    var o=val('out')||'freqresponse_report.html'; if(o!==DFLT.out) a.push('--out',/\s/.test(o)?'"'+o+'"':o);
+    if(val('json')) a.push('--json',o.replace(/\.html?$/i,'')+'.json');
+    out.textContent=a.join(' ');
+    var n=(val('scan')?140:10);
+    note.textContent=(warn.length?'Check: '+warn.join(' ')+' ':'')+'This command runs about '+n+' simulations'+(val('scan')?' (about 10–20 minutes with 4 parallel simulations; each uses 0.3–0.5 GB of memory)':' (1–2 minutes)')+'. Options left at their defaults are not written.';
+    note.className='note'+(warn.length?' warn':'');}
+  form.elements.event.addEventListener('change',function(){var ev=val('event');
+    form.elements.bus.value=EVBUS[ev]; if(ev==='gen_trip') form.elements.mw.value='';
+    else if(!form.elements.mw.value) form.elements.mw.value=ev==='gen_loss'?800:500;});
+  form.addEventListener('input',build); form.addEventListener('change',build); build();
+  q('#cmd-copy').addEventListener('click',function(){var b=this, txt=out.textContent;
+    function done(){b.textContent='Copied ✓';setTimeout(function(){b.textContent='Copy';},1600);}
+    if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(done,fallback); else fallback();
+    function fallback(){var r=document.createRange();r.selectNodeContents(out);var sel=window.getSelection();sel.removeAllRanges();sel.addRange(r);
+      try{document.execCommand('copy');done();}catch(e){b.textContent='Select and copy';}}});
+})();
+
 // ---------------- phone menu (All ▾) ----------------
 (function(){
   var btn=q('.morebtn'), menu=q('#more-menu'); if(!btn||!menu) return;
@@ -499,7 +736,7 @@ GLOSSARY = [
     ("ANDES", "Open-source Python library for power system simulation, used here for the time-domain simulations"),
     ("COI", "Center of inertia: the inertia-weighted average speed of the synchronous machines, used as the system frequency"),
     ("CSV", "Comma-separated values (spreadsheet file)"),
-    ("FFR", "Fast frequency response (not modeled in this version)"),
+    ("FFR", "Fast frequency response: a fast, pre-set power change from a battery when frequency crosses a trigger"),
     ("GENROU", "Round-rotor synchronous machine model"),
     ("H", "Inertia constant, in seconds: stored rotating energy divided by the machine rating"),
     ("Hz, Hz/s", "Hertz; hertz per second"),
@@ -532,7 +769,8 @@ ASSUMPTIONS = [
     "Units are replaced by IBRs whole, in the order printed in Settings. An IBR keeps the unit's MVA rating and dispatch and has no inertia. Generator 39 is never replaced or tripped.",
     "IBR models: ANDES REGCA1 + REECA1 + REPCA1 (WECC generic models) with the ANDES example parameters; plant voltage control from the WECC Solar PV Plant Modeling and Validation Guideline (2019) example. Not any manufacturer's model.",
     "IBR droop (when on): plant-level droop with the set deadband, closed-loop time constant about 1 s, upward response limited to the set headroom. Grid-forming control is not modeled.",
-    "Fast frequency response (FFR, when on): a dedicated battery modeled as five equal power injections switched on in steps over the ramp time after the trigger delay. The trigger is the center-of-inertia frequency, found from a first run without FFR (identical up to the trigger). Under-frequency events only; output held to the end of the run; no state-of-charge or current limits; no reactive power.",
+    "Fast frequency response (FFR, when on): a dedicated battery modeled as five equal power steps switched on over the ramp time after the trigger delay. It discharges after under-frequency events (trigger below nominal) and, when a charge size is set (two-way FFR), charges after over-frequency events (trigger above nominal). The trigger is the center-of-inertia frequency, found from a first run without FFR (identical up to the trigger). Output held to the end of the run; no state-of-charge or current limits; no reactive power. Each step is a load-model device, so its power follows the load model with the bus voltage (constant current: power in proportion to voltage).",
+    "Battery storage in droop mode (when on): a REGCA1 + REECA1 + REPCA1 plant with zero output before the event, on its own bus behind a step-up transformer (15 % on its rating). Closed-loop droop in both directions on its rating (the larger of the discharge and charge limits), with the set deadband and a closed-loop time constant of about 1 s; output limited to the discharge and charge limits. Reactive power is held constant (no voltage control; plant reactive-power control gains Kp = 1, Ki = 1), so the plant adds only its active-power droop. ANDES 2.0.0's REECA1 cannot charge (its lower active-current limit is fixed at zero), so the tool sets that limit to the negative current limit for this plant only. State of charge is not modeled (assumed sufficient for the simulated time); no inertia, no grid-forming control. Its own bus is excluded from the lowest-voltage check.",
     "Generation loss of a chosen size is represented by an equal sudden load pickup at one bus. A load trip is a large load served by generator 39 before the event and disconnected at the event; its size is limited by generator 39's rating in this case.",
     "UFLS and over-frequency protection actions are not simulated: the margin shows whether the first threshold would be reached.",
     "Governor headroom is as published by default (valve limit 1.01 pu of rating on generator 39 and wide on the other units), which favors the nadir. When a governor headroom is set, each valve limit is lowered to that fraction of the unit rating above its pre-event output. With little headroom and no load damping, frequency may not stop falling.",
@@ -589,13 +827,43 @@ def render(results: dict) -> str:
         ("FFR battery", "off" if not mod.get("ffr_mw") else
          f"{mod['ffr_mw']:,.0f} MW at bus {mod['ffr_bus']}; trigger {mod['ffr_trigger_hz']:.2f} Hz; "
          f"starts {mod['ffr_delay_s']:.2f} s after the trigger, full after a further {mod['ffr_ramp_s']:.2f} s; "
-         "held to the end; under-frequency events only"),
+         "held to the end; discharges after under-frequency events"),
+        ("Two-way FFR (charging)", "off" if not mod.get("ffr_charge_mw") else
+         f"{mod['ffr_charge_mw']:,.0f} MW at bus {mod['ffr_bus']}; trigger {mod['ffr_over_trigger_hz']:.2f} Hz (generic); "
+         "same delay and ramp; charges after over-frequency events"),
+        ("Battery storage, droop", "off" if not (mod.get("storage_mw", 0) > 0 or mod.get("storage_charge_mw", -1) > 0) else
+         f"at bus {mod['storage_bus']}; discharge limit {mod['storage_mw']:,.0f} MW, charge limit "
+         f"{(mod['storage_mw'] if mod['storage_charge_mw'] < 0 else mod['storage_charge_mw']):,.0f} MW; "
+         f"droop {mod['storage_droop_pct']:.1f} % on {max(mod['storage_mw'], mod['storage_mw'] if mod['storage_charge_mw'] < 0 else mod['storage_charge_mw']):,.0f} MW; "
+         f"deadband {mod['storage_deadband_hz'] * 1000:.0f} mHz; both directions"),
         ("IBR replacement order", ", ".join(f"bus {b}" for b in results["order"])),
         ("Simulated time / event time / step", f"{mod['t_end_s']:.0f} s / {mod['t_event_s']:.1f} s / {mod['step_s'] * 1000:.1f} ms"),
         ("Case", escape(results["case"])),
         ("Software", f"{TOOL} {escape(results['version'])}, ANDES {escape(results['andes_version'])}, Python {escape(results['python'])}"),
         ("Created", escape(results["created_utc"])),
     ]
+
+    # unit data for the map (from the case tables; generator 39's inertia as used)
+    g = read_case()["GENROU"]
+    units = {}
+    for _, r in g.iterrows():
+        b = int(r["bus"])
+        units[str(b)] = {"mva": round(float(r["Sn"]), 1), "h": round(float(r["M"]) / 2, 2),
+                         "mw": results.get("dispatch_mw", {}).get(str(b))}
+    h39 = main.get("h39_s")
+    if "39" in units and isinstance(h39, (int, float)) and h39 == h39:   # not None or NaN
+        units["39"]["h"] = round(float(main["h39_s"]), 2)
+    extra = json.dumps({"units": units, "defaults": Settings().to_dict()},
+                       separators=(",", ":")).replace("</", "<\\/")
+
+    batt = []
+    if mod.get("ffr_mw", 0) > 0 or mod.get("ffr_charge_mw", 0) > 0:
+        batt.append("FFR battery " + " / ".join(x for x in (
+            f"{mod['ffr_mw']:,.0f} MW discharge" if mod.get("ffr_mw", 0) > 0 else "",
+            f"{mod['ffr_charge_mw']:,.0f} MW charge" if mod.get("ffr_charge_mw", 0) > 0 else "") if x))
+    if mod.get("storage_mw", 0) > 0 or mod.get("storage_charge_mw", -1) > 0:
+        batt.append(f"storage droop {max(mod['storage_mw'], mod['storage_charge_mw']):,.0f} MW")
+    batt_sub = (" · " + escape("; ".join(batt))) if batt else ""
 
     # validation table (main event)
     m = main["metrics"]
@@ -667,7 +935,7 @@ def render(results: dict) -> str:
 <div class='sfoot'>Screening only.<br>v{__version__} · {LICENSE}</div></aside>
 <div class='main'>
 <div class='dtop'><div class='dhead'><div><h1>Frequency response screening · IEEE 39-bus</h1>
-<div class='sub'>Main event: {escape(main['event']['label'])} · {results['main_step']} unit(s) replaced by inverter-based resources (IBRs) · IBR frequency support: {escape(mod['ibr_support'])} · {escape(results['created_utc'])}</div></div>
+<div class='sub'>Main event: {escape(main['event']['label'])} · {results['main_step']} unit(s) replaced by inverter-based resources (IBRs) · IBR frequency support: {escape(mod['ibr_support'])}{batt_sub} · {escape(results['created_utc'])}</div></div>
 <div class='hbtns'><div class='theme' role='group' aria-label='Color theme'><button data-theme='auto' title='Follow the device setting'>Auto</button><button data-theme='light'>Light</button><button data-theme='dark'>Dark</button></div>
 <div class='dbtns'><button class='dbtn' id='btn-main'>Show main event</button><button class='dbtn' id='btn-csv' title='Download all results as comma-separated values'>Download CSV</button><button class='dbtn pri' id='btn-print'>Print / PDF</button></div></div></div></div>
 {banner}
@@ -675,8 +943,9 @@ def render(results: dict) -> str:
 <div class='views'>
 <section class='view' data-v='overview'>
 <div class='grid2'><div class='panel'><h2 id='ov-title'>Main event</h2><div class='chart' id='ov-chart'></div></div>
-<div class='panel'><h2>Network map</h2>{render_svg()}
-<div class='lgd'><span><i class='sq'></i>Synchronous unit</span><span><i class='ib'></i>Unit replaced by an IBR</span><span><i class='ci'></i>Bus</span><span>Dashed line: transformer</span></div>
+<div class='panel'><div class='phead'><h2>Network map</h2><div class='seg' role='group' aria-label='Map mode' id='map-mode'><button data-mode='event' aria-pressed='true'>Event</button><button data-mode='trips' aria-pressed='false' title='Mark every unit with its own trip result'>If each unit trips</button></div></div>{render_svg()}
+<div class='lgd' id='map-lgd'><span><i class='sq'></i>Synchronous unit</span><span><i class='ib'></i>Unit replaced by an IBR</span><span><i class='ci'></i>Bus</span><span>Dashed line: transformer</span></div>
+<p class='mapinfo' id='map-info' aria-live='polite'>Select a unit to see what happens if it trips; select bus 16 or 20 for the event scans.</p>
 <p class='note' id='map-note'></p></div></div>
 <div class='panel' id='ov-detail'></div>
 <div class='panel'><h2>Results in this report</h2><p style='margin:0'>{cnt['ok']} OK · {cnt['watch']} watch · {cnt['flag']} flag · {cnt['not_solved']} not solved, out of {len(all_recs)} simulations (main event, every unit trip, and the two scans). Select a heat-map cell or a unit trip to see it here; <b>Show main event</b> returns.</p>
@@ -691,11 +960,16 @@ def render(results: dict) -> str:
 </section>
 <section class='view' data-v='validation'>
 <div class='panel'><h2>Validation of the main event</h2>
-<p class='note' style='margin-top:0'>Independent checks of the ANDES result. The low-order model is built from the case tables (one rotating mass, every governor, IBR droop) and uses only the power step from ANDES. It holds that step constant and has no voltage effects, so it usually shows a deeper nadir; the settling frequency should agree closely.</p>
+<p class='note' style='margin-top:0'>Independent checks of the ANDES result. The low-order model is built from the case tables (one rotating mass, every governor, IBR and storage droop, the FFR battery) and uses only the power step from ANDES. It holds that step constant and has no voltage effects, so it usually shows a deeper nadir; the settling frequency should agree closely.</p>
 <div class='tablewrap'><table><thead><tr><th>Check</th><th class='n'>Hand / low-order</th><th class='n'>ANDES</th><th class='n'>Difference</th></tr></thead><tbody>{valh}</tbody></table></div>
 <p class='note'>The dashed line on the main event chart is the low-order model.</p></div>
 </section>
 <section class='view' data-v='settings'>
+<div class='panel' id='cmdb'><h2>Build a run command</h2>
+<p class='note' style='margin-top:0'>This page cannot run new simulations: they run in Python. Choose the event and options here, then copy the command and run it in a terminal where FreqResponse-Screen is installed (in Google Colab, start the line with <code>!</code>). The form starts with this report's settings.</p>
+<form class='cform' onsubmit='return false'></form>
+<div class='cout'><pre><code id='cmd-text'></code></pre><button type='button' class='dbtn pri' id='cmd-copy'>Copy</button></div>
+<p class='note' id='cmd-note'></p></div>
 <div class='grid2'><div class='panel'><h2>Screening criteria</h2>{_kv(crit_rows)}<p class='note'>Generic screening values chosen for this tool, user-editable. Not the criteria of any ISO, RTO, utility or regional UFLS program.</p></div>
 <div class='panel'><h2>Model settings</h2>{_kv(mod_rows)}</div></div>
 <div class='grid2'><div class='panel'><h2>IBR share by step</h2><div class='tablewrap'><table><thead><tr><th class='n'>Step</th><th>Units replaced (bus)</th><th class='n'>IBR share</th></tr></thead><tbody>{steps_tbl}</tbody></table></div>
@@ -709,5 +983,6 @@ def render(results: dict) -> str:
 <div class='dfoot'>{footer_html}</div>
 </div></div>
 <script type='application/json' id='frs-data'>{data}</script>
+<script type='application/json' id='frs-extra'>{extra}</script>
 <script>{SCRIPT}</script>
 </body></html>"""

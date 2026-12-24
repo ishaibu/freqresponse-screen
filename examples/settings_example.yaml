@@ -17,3 +17,17 @@ model:
   ibr_deadband_hz: 0.036
   ibr_headroom: 0.10           # fraction of IBR rating available upward (droop mode)
   t_end_s: 20.0
+  gov_headroom: -1.0           # negative = published valve limits; e.g. 0.10
+  load_damping: 0.0            # % load per % frequency; e.g. 1.0
+  ffr_mw: 0.0                  # FFR battery discharge after under-frequency events, MW
+  ffr_bus: 16
+  ffr_trigger_hz: 59.8
+  ffr_delay_s: 0.1
+  ffr_ramp_s: 0.15
+  ffr_charge_mw: 0.0           # two-way FFR: charging after over-frequency events, MW
+  ffr_over_trigger_hz: 60.2
+  storage_mw: 0.0              # battery storage in droop mode, discharge limit, MW
+  storage_charge_mw: -1.0      # charge limit, MW (negative = same as storage_mw)
+  storage_bus: 16
+  storage_droop_pct: 5.0
+  storage_deadband_hz: 0.036

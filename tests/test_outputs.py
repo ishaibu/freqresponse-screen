@@ -112,3 +112,29 @@ def test_no_private_labels():
         text = f.read_text(encoding="utf-8", errors="ignore")
         bad += [f"{rel}: {p.pattern}" for p in PATTERNS if p.search(text)]
     assert not bad, bad
+
+
+def test_dashboard_v03_interactive_parts(results):
+    html = dashboard.render(results)
+    # unit data for the map: every machine's rating and inertia, from the case tables
+    extra = json.loads(re.search(r"id='frs-extra'>(.*?)</script>", html, re.S).group(1))
+    assert sorted(map(int, extra["units"])) == list(range(30, 40))
+    assert all(u["mva"] > 0 and u["h"] > 0 for u in extra["units"].values())
+    assert extra["defaults"]["model"]["ffr_over_trigger_hz"] == 60.2
+    # map: clickable buses, a result-symbol slot for each of the 10 units, map modes
+    assert html.count("class='sym'") == 10
+    assert "data-mode='trips'" in html and "id='map-info'" in html
+    # play button, command builder
+    assert "Play event" in html and "id='cmdb'" in html and "id='cmd-copy'" in html
+    # interactive parts are hidden in print
+    assert ".play,#map-mode,#cmdb,.mapinfo{display:none!important}" in html
+
+
+def test_dashboard_renders_older_results(results):
+    """A results file from 0.2.0 has no two-way FFR or storage settings."""
+    old = json.loads(json.dumps(results))
+    for k in ("ffr_charge_mw", "ffr_over_trigger_hz", "storage_mw", "storage_charge_mw",
+              "storage_bus", "storage_droop_pct", "storage_deadband_hz"):
+        old["settings"]["model"].pop(k)
+    html = dashboard.render(old)
+    assert "Two-way FFR (charging)</td><td>off" in html and "Battery storage, droop</td><td>off" in html

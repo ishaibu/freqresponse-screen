@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "freqresponse-screen"
-version = "0.2.0"
+version = "0.3.0"
 description = "Frequency response screening for the IEEE 39-bus system: frequency nadir, rate of change of frequency (RoCoF) and underfrequency load shedding (UFLS) margin as inverter-based resources (IBRs) replace synchronous generators. ANDES simulation, interactive dashboard."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -30,6 +30,12 @@ dev = ["pytest>=8"]
 
 [project.urls]
 Repository = "https://github.com/ishaibu/freqresponse-screen"
+"Live demo" = "https://ishaibu.github.io/freqresponse-screen/demo/"
+Changelog = "https://github.com/ishaibu/freqresponse-screen/blob/main/CHANGELOG.md"
+Issues = "https://github.com/ishaibu/freqresponse-screen/issues"
+Discussions = "https://github.com/ishaibu/freqresponse-screen/discussions"
+"Cite (software DOI)" = "https://doi.org/10.5281/zenodo.24898826"
+"Dataset DOI" = "https://doi.org/10.5281/zenodo.25109331"
 
 [project.scripts]
 freqresponse-screen = "freqresponse_screen.cli:main"
