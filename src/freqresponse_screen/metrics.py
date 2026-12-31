@@ -67,13 +67,17 @@ class Metrics:
     v_peak_bus: int | None = None
     t_v_peak_s: float | None = None
     v_peak_rise_pu: float | None = None      # above the same bus's pre-event voltage
-    v_above_watch_s: float | None = None     # time that bus spends above the peak watch value
+    v_above_watch_s: float | None = None     # total time that bus spends above the peak watch value
     v_end_max_pu: float | None = None
     v_end_max_bus: int | None = None
     v_end_rise_pu: float | None = None       # above the same bus's pre-event voltage
     rocof_local_hz_s: float | None = None
     rocof_local_bus: int | None = None
     battery_status: str | None = None
+    #: Longest total time any network bus spends above the peak watch value, and that
+    #: bus. Often not the bus with the highest peak. The bus is None when no bus is above.
+    v_above_longest_s: float | None = None
+    v_above_longest_bus: int | None = None
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -128,6 +132,13 @@ def bus_rocof(t, f_bus, t_event, window_s):
                      for col in np.asarray(f_bus, float).T]) / window_s
 
 
+def time_above(t, v, limit) -> np.ndarray:
+    """Total time (s) each column of v (time x buses) spends above the limit. An
+    interval counts fully when both of its ends are above the limit, half when one is."""
+    above = (v > limit).astype(float)
+    return np.sum(np.diff(t)[:, None] * (above[1:] + above[:-1]) / 2.0, axis=0)
+
+
 def _voltage(run, criteria, t_event, m) -> None:
     v, ids, t = run.v_bus_pu, run.bus_ids, run.t
     post = t >= t_event
@@ -137,9 +148,11 @@ def _voltage(run, criteria, t_event, m) -> None:
     m.v_peak_pu, m.v_peak_bus = float(vp[i, j]), int(ids[j])
     m.t_v_peak_s = float(t[post][i] - t_event)
     m.v_peak_rise_pu = float(vp[i, j] - pre[j])
-    above = (vp[:, j] > criteria.v_peak_watch_pu).astype(float)
-    dt = np.diff(t[post])
-    m.v_above_watch_s = float(np.sum(dt * (above[1:] + above[:-1]) / 2.0))
+    ta = time_above(t[post], vp, criteria.v_peak_watch_pu)
+    m.v_above_watch_s = float(ta[j])
+    n = int(ta.argmax())
+    m.v_above_longest_s = float(ta[n])
+    m.v_above_longest_bus = int(ids[n]) if ta[n] > 0 else None
     # end of the run: highest among the buses that rose; if none did, the highest of all
     rose = end - pre > V_RISE_PU
     pool = np.where(rose, end, -np.inf) if rose.any() else end

@@ -291,7 +291,8 @@ def test_older_results_still_render(results):
 def test_print_and_reduced_motion_parts(results):
     html = dashboard.render(results)
     # the comparison is drawn at load and before printing, not only when its tab is opened
-    assert html.count("compareView();") >= 4
+    assert "function redraw(all)" in html and html.count("compareView();") >= 3
+    assert "beforeprint',function(){PRT=true;" in html and "if(RM||PRT) return;" in html   # final card values
     # trend lines stay visible without animation (reduced motion and print)
     assert html.count(".htrend .fl.draw{stroke-dasharray:none;stroke-dashoffset:0}") == 2
 

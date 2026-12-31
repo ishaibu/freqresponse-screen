@@ -124,6 +124,10 @@ Run `freqresponse-screen run --help` for every option.
   threshold and an independent low-order model check, the highest and lowest bus
   voltage, and the network map with the event location and the units replaced by IBRs.
   The map's **Bus voltage** mode shows which buses peak at or above the watch value.
+  **Play event** draws the frequency and voltage curves together.
+* **Reading values**: point at any curve, or touch and drag, to see the time (or IBR share)
+  and the value on both axes. With the keyboard, select a chart with Tab and use the left
+  and right arrow keys (Shift for larger steps, Esc to clear).
 * **Scan: generation loss** and **Scan: load trip**: heat maps of event size against
   IBR share. Each cell is one simulation; select a cell to see its trace and a trend
   chart of nadir (or zenith) and RoCoF against IBR share for that event size. A cell
@@ -294,7 +298,8 @@ only: it does not change the result.
 | Initial RoCoF | Slope over the first 50 ms, compared with the swing equation (see Verification) |
 | Settling frequency | Mean over the last 2 s; marked "still moving" if it changed more than 0.01 Hz over the last 5 s |
 | Margin | Nadir minus the first UFLS step, or the over-frequency limit minus the zenith. Negative means the threshold was crossed. UFLS action itself is not simulated |
-| Highest voltage, peak | The highest voltage at any of the 39 network buses after the event, with its bus, time, rise from its pre-event value and time above the watch value |
+| Highest voltage, peak | The highest voltage at any of the 39 network buses after the event, with its bus, time, rise from its pre-event value and total time above the watch value |
+| Longest time above the watch value | The longest total time any network bus spends above the peak watch voltage (default 1.10 pu), with its bus. Often a different bus from the one with the highest peak. For information: it does not change the result |
 | Highest voltage, end | The highest voltage at the end of the run among buses that rose by more than 0.01 per unit (pu). 21 of the 39 buses of this case sit above 1.05 pu before any event, so a plain limit would mark every run |
 | Local RoCoF | The RoCoF definition above, applied to each bus frequency; the largest is reported |
 
@@ -474,7 +479,7 @@ support options in your browser, without installing anything.
 If you use FreqResponse-Screen, please cite it, and the dataset if you use it:
 
 > Ibrahim, S. (2026). *FreqResponse-Screen: frequency response screening as
-> inverter-based resources replace synchronous generators* (Version 0.4.0) [Computer
+> inverter-based resources replace synchronous generators* (Version 0.4.1) [Computer
 > software]. Zenodo. https://doi.org/10.5281/zenodo.24898826
 
 > Ibrahim, S. (2026). *FreqResponse-Screen: frequency response scans of the IEEE

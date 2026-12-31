@@ -127,7 +127,7 @@ def test_dashboard_v03_interactive_parts(results):
     # play button, command builder
     assert "Play event" in html and "id='cmdb'" in html and "id='cmd-copy'" in html
     # interactive parts are hidden in print
-    assert ".play,#map-mode,#cmdb,.mapinfo{display:none!important}" in html
+    assert ".play,.hv,.hhint,#map-mode,#cmdb,.mapinfo{display:none!important}" in html
 
 
 def test_dashboard_renders_older_results(results):
@@ -138,3 +138,14 @@ def test_dashboard_renders_older_results(results):
         old["settings"]["model"].pop(k)
     html = dashboard.render(old)
     assert "Two-way FFR (charging)</td><td>off" in html and "Battery storage, droop</td><td>off" in html
+
+
+def test_dashboard_renders_040_results(results):
+    """A results file from 0.4.0 has no longest time above the watch voltage and no bus names."""
+    html = dashboard.render(results)
+    assert "function hover(" in html and "function tline(" in html
+    old = json.loads(json.dumps(results))
+    for r in [old["main"], *old["unit_trips"]]:
+        r["metrics"].pop("v_above_longest_s"), r["metrics"].pop("v_above_longest_bus")
+        r["trace"].pop("vxb"), r["trace"].pop("vb"), r["buses"].pop("above_s")
+    assert "function hover(" in dashboard.render(old)

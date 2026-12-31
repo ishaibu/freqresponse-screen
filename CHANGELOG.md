@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.4.1
+
+Easier-to-read charts and one clearer voltage result. No simulation result, threshold or
+OK / watch / flag result changes; dataset version 1.2 stays valid.
+
+* **Read values off every curve:** point at a chart, or touch and drag, to see the time (or IBR
+  share) and the value, marked on both axes. The frequency and voltage charts follow the same
+  instant, and the voltage readout names the bus. The left and right arrow keys work too.
+* **Play event** now draws the voltage curves together with the frequency curve and pauses
+  briefly at the highest voltage as well as at the nadir or zenith.
+* **Longest time above the peak watch voltage:** new result with its bus. The existing time is
+  for the bus with the highest peak only, and is now labeled that way; another bus can stay above
+  the value for longer. In a 600 MW load trip at 71.8 % IBR share, bus 19 has the highest peak
+  (1.133 per unit) and is above 1.10 for 0.06 s, while bus 29 is above 1.10 for 2.87 s. The
+  **Bus voltage** map gives the time for each bus. Two new CSV columns, after the existing ones:
+  `v_above_longest_s` and `v_above_longest_bus`.
+* Fixed: chart text was too large on wide screens, most of all in the load-trip trend charts.
+* Fixed: Print / PDF started within about a second of opening a report could show summary cards
+  that were still counting up to their values. Printed cards now always show the final values.
+* Fixed: Print / PDF now always uses light colors, including with a dark system theme.
+* Fixed: the voltage curve drew the peak up to 0.05 s late; it is now at its exact time.
+
+A second load trip caused by high voltage, suggested in a LinkedIn discussion, is a candidate for
+a later version.
+
 ## 0.4.0
 
 Completes the load-trip screen: high bus voltage, battery energy, and support options side

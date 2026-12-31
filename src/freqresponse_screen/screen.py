@@ -15,7 +15,7 @@ import numpy as np
 
 from . import __version__, sfr
 from .case import BASE_MVA, max_load_trip_mw, read_case, unit_dispatch_mw
-from .metrics import battery_summary, bus_rocof, evaluate
+from .metrics import battery_summary, bus_rocof, evaluate, time_above
 from .scenario import (DEFAULT_IBR_ORDER, DEFAULT_LOAD_TRIP_BUS, DEFAULT_LOSS_BUS, UNIT_BUSES,
                        Event, Scenario, ibr_units_for_step)
 from .settings import Settings
@@ -55,17 +55,22 @@ def _trace(res, t_event):
     grid = np.arange(0.0, res.t[-1] + 1e-9, TRACE_DT)
     f = np.interp(grid, res.t, res.f_hz)
     v = np.interp(grid, res.t, res.v_min_pu) if res.v_min_pu is not None else None
-    # highest bus voltage: the largest value inside each 0.05 s step, so that a
-    # short peak right after the event is not missed between samples
-    vx = None
+    # highest bus voltage at each instant, with the bus that has it. The exact peak
+    # (time, value and bus) is in the metrics; the dashboard adds that point to the curve.
+    vx, buses = None, {}
     if res.v_bus_pu is not None:
-        hi = res.v_bus_pu.max(axis=1)
-        vx = np.interp(grid, res.t, hi)
-        k = np.clip(np.searchsorted(grid, res.t - 1e-9), 0, grid.size - 1)
-        np.maximum.at(vx, k[res.t >= t_event], hi[res.t >= t_event])
+        vx = np.interp(grid, res.t, res.v_bus_pu.max(axis=1))
+        near = np.abs(res.t[:, None] - grid[None, :]).argmin(axis=0)
+        buses = {"vxb": _runs(res.bus_ids[res.v_bus_pu[near].argmax(axis=1)]),
+                 "vb": _runs(res.bus_ids[res.v_bus_pu[near].argmin(axis=1)])}
     return {"t": [round(x - t_event, 3) for x in grid], "f": [round(x, 4) for x in f],
             "v": None if v is None else [round(x, 4) for x in v],
-            "vx": None if vx is None else [round(float(x), 4) for x in vx]}
+            "vx": None if vx is None else [round(float(x), 4) for x in vx], **buses}
+
+
+def _runs(ids) -> list:
+    """Run-length form of a bus list: [[first index, bus], ...], one entry per change."""
+    return [[i, int(b)] for i, b in enumerate(ids) if i == 0 or b != ids[i - 1]]
 
 
 def _buses(res, settings) -> dict | None:
@@ -79,6 +84,8 @@ def _buses(res, settings) -> dict | None:
         return [round(float(x), 3) for x in a]
     return {"bus": [int(b) for b in res.bus_ids], "v_pre": r3(res.v_bus_pu[0]),
             "v_peak": r3(res.v_bus_pu[post].max(axis=0)), "v_end": r3(res.v_bus_pu[-1]),
+            "above_s": [round(float(x), 2) for x in
+                        time_above(res.t[post], res.v_bus_pu[post], settings.criteria.v_peak_watch_pu)],
             "rocof": None if rb is None else r3(rb)}
 
 

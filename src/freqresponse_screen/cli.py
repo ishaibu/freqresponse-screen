@@ -52,7 +52,7 @@ def _r(x):
     return round(x, 4) if isinstance(x, float) else x
 
 
-#: Columns added in 0.4.0, after the 0.3.0 ones: (name, value from a record).
+#: Columns added since 0.4.0, after the 0.3.0 ones: (name, value from a record).
 EXTRA_COLS = (
     ("frequency_result", lambda r: r["metrics"].get("freq_status")),
     ("voltage_result", lambda r: r["metrics"].get("voltage_status")),
@@ -71,6 +71,9 @@ EXTRA_COLS = (
     ("battery_end_mw", lambda r: (r.get("battery") or {}).get("end_mw")),
     ("battery_energy_run_mwh", lambda r: (r.get("battery") or {}).get("energy_run_mwh")),
     ("battery_can_hold_min", lambda r: (r.get("battery") or {}).get("can_hold_min")),
+    # added in 0.4.1
+    ("v_above_longest_s", lambda r: r["metrics"].get("v_above_longest_s")),
+    ("v_above_longest_bus", lambda r: r["metrics"].get("v_above_longest_bus")),
 )
 
 

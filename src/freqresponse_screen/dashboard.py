@@ -156,9 +156,14 @@ ul.reasons{margin:6px 0 0;padding-left:20px;font-size:14px}
 .play{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:2px 0 4px}
 .play button{font:inherit;font-size:12.5px;border:1px solid var(--line);background:var(--bg);color:var(--fg);border-radius:6px;padding:4px 10px;cursor:pointer}
 .play button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
-.play .ro{font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.play .ro{flex:1 1 100%;font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
 .chart .pdot{fill:var(--accent);stroke:var(--bg);stroke-width:2}.chart .pcur{stroke:var(--accent);stroke-width:1;stroke-dasharray:3 3}
 .htrend .fl.draw{stroke-dasharray:3000;stroke-dashoffset:3000;animation:draw 1.1s ease .1s forwards}
+svg.hvr{touch-action:pan-y;cursor:crosshair;outline:none}svg.hvr:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+.hv{pointer-events:none}.hv .hl{stroke:var(--fg);stroke-width:1;stroke-dasharray:3 3;opacity:.55}.hv .htg{fill:var(--fg)}.hv text.htx{fill:var(--bg)!important;font-size:11.5px;font-weight:600}
+.hv .hbx{fill:var(--bg);stroke:var(--line);stroke-width:1.2;opacity:.96}.hv text{fill:var(--fg)!important;font-size:12px;font-variant-numeric:tabular-nums}.hv text.hh{font-weight:600}.hv text.hb{font-weight:600}
+.vchart .pdot{stroke:var(--bg);stroke-width:2}.vchart .pcur{stroke:var(--accent);stroke-width:1;stroke-dasharray:3 3}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .note.warn{color:var(--wk)}
 .netmap.volts .sym{font-size:13px}.netmap.volts .sym.ok{fill:var(--muted);font-weight:600}.netmap.volts .sym.wk{fill:var(--wk)}.netmap.volts .sym.vw{fill:var(--vw)}
 .netmap.volts g.wk .node{stroke:var(--wk);stroke-width:3}.netmap.volts g.vw .node{stroke:var(--vw);stroke-width:3}
@@ -221,7 +226,7 @@ ul.reasons{margin:6px 0 0;padding-left:20px;font-size:14px}
 }
 @media (max-width:380px){.dhead,.kpis,.views{padding-left:10px;padding-right:10px}.panel{padding:10px}th,td{padding:6px 6px}table{font-size:13px}.dgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media print{
-:root,:root[data-theme=dark]{--bg:#fff;--fg:#1d2939;--muted:#667085;--line:#e4e7ec;--card:#f8f9fb;--page:#fff;
+:root,:root[data-theme=dark],:root:not([data-theme=light]){--bg:#fff;--fg:#1d2939;--muted:#667085;--line:#e4e7ec;--card:#f8f9fb;--page:#fff;
 --vwbg:#fef3f2;--wkbg:#fffaeb;--okbg:#ecfdf3;--nabg:#f2f4f7;--c1:#667085;--c2:#0a9396;--c3:#1849a9;--c4:#7a3e9d;color-scheme:light}
 body{background:#fff;font-size:12px}
 .tablewrap,.heatwrap{overflow:visible!important}td.n,th.n{white-space:normal}table{font-size:11px}
@@ -232,7 +237,7 @@ body{background:#fff;font-size:12px}
 *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 *,*::before,*::after{animation:none!important;transition:none!important}.chart .draw,.htrend .fl.draw{stroke-dasharray:none;stroke-dashoffset:0}
 .netmap g.ev .halo{opacity:1}
-.play,#map-mode,#cmdb,.mapinfo{display:none!important}
+.play,.hv,.hhint,#map-mode,#cmdb,.mapinfo{display:none!important}
 .wide{display:inline!important}li.wide{display:list-item!important}.narrow{display:none!important}.dfoot a{color:inherit;text-decoration:none}
 }
 """
@@ -272,11 +277,103 @@ function show(v){
 }
 qa('.nav button').forEach(function(b){b.addEventListener('click',function(){show(b.dataset.view);window.scrollTo(0,0);});});
 
+// ---------------- read values off the curves ----------------
+// One time line per event for both charts: the stored samples plus the exact nadir or
+// zenith and the exact voltage peak, so those points are drawn and read at their own values.
+function lerp(ts,ys,t){if(t<=ts[0]) return ys[0]; if(t>=ts[ts.length-1]) return ys[ys.length-1];
+  var lo=0,hi=ts.length-1; while(hi-lo>1){var mid=(lo+hi)>>1; if(ts[mid]<=t) lo=mid; else hi=mid;}
+  return ys[lo]+(ys[hi]-ys[lo])*(t-ts[lo])/(ts[hi]-ts[lo]);}
+function runAt(r,i){if(!r) return null; var b=null; for(var k=0;k<r.length&&r[k][0]<=i;k++) b=r[k][1]; return b;}
+function tline(rec){
+  if(rec._tl) return rec._tl;
+  var tr=rec.trace, m=rec.metrics, P=[], hasV=!!tr.vx&&m.v_peak_pu!==undefined&&m.v_peak_pu!==null;
+  tr.t.forEach(function(t,i){P.push({t:t,f:tr.f[i],vx:hasV?tr.vx[i]:null,v:tr.v?tr.v[i]:null,xb:runAt(tr.vxb,i),nb:runAt(tr.vb,i)});});
+  function add(t,set){if(t===null||t===undefined||t<tr.t[0]||t>tr.t[tr.t.length-1]) return;
+    var i=0; while(i<P.length&&P[i].t<t-1e-6) i++;
+    var p=P[i]; if(!p||Math.abs(p.t-t)>1e-6){p={t:t,f:lerp(tr.t,tr.f,t),vx:hasV?lerp(tr.t,tr.vx,t):null,v:tr.v?lerp(tr.t,tr.v,t):null,xb:P[Math.max(0,i-1)].xb,nb:P[Math.max(0,i-1)].nb}; P.splice(i,0,p);}
+    set(p);}
+  if(m.extreme_hz!==null) add(m.t_extreme_s,function(p){p.f=m.extreme_hz;p.fm=1;});
+  if(hasV) add(m.t_v_peak_s,function(p){p.vx=m.v_peak_pu;p.xb=m.v_peak_bus;p.vm=1;});
+  return (rec._tl=P);
+}
+function busTxt(b){return b===null||b===undefined?'':' (bus '+b+')';}
+var LIVE=null, HVS=[];
+// Pointer, touch and keyboard readout for one chart. H: W,H,L,R,T,B (drawing size and margins),
+// x: x value of each point, X: x scale, xt: x value as text, tag: short x value for the axis,
+// S: series [{n:name, c:color, y(i): value or null, Y: scale, t(i): value as text, a(v): axis text}],
+// mark(i): name of a marked point or '', peers(): other charts that follow the same x value.
+function hover(svg,H){
+  var NS='http://www.w3.org/2000/svg', g=null, cur=-1, PX=null;
+  function mk(tag,at,txt,par){var e=document.createElementNS(NS,tag); for(var k in at) e.setAttribute(k,at[k]); if(txt!==undefined) e.textContent=txt; (par||g).appendChild(e); return e;}
+  function near(x){var b=0; for(var i=1;i<H.x.length;i++) if(Math.abs(H.x[i]-x)<Math.abs(H.x[b]-x)) b=i; return b;}
+  function clear(){if(g){g.remove();g=null;} cur=-1;}
+  function draw(i,py){
+    if(svg._busy) return; clear(); cur=i;
+    g=document.createElementNS(NS,'g'); g.setAttribute('class','hv'); svg.appendChild(g);
+    var x=H.X(H.x[i]), bot=H.H-H.B, rows=[], pick=null, best=1e9;
+    H.S.forEach(function(s){var v=s.y(i); if(v===null||v===undefined||isNaN(v)) return; var y=s.Y(v); rows.push({s:s,v:v,y:y});
+      var d=py===undefined||py===null?rows.length:Math.abs(y-py); if(d<best){best=d;pick=rows[rows.length-1];}});
+    mk('line',{class:'hl',x1:x,x2:x,y1:H.T,y2:bot});
+    if(pick) mk('line',{class:'hl',x1:H.L,x2:x,y1:pick.y,y2:pick.y});
+    rows.forEach(function(r){mk('circle',{cx:x,cy:r.y,r:r===pick?5:4,style:'fill:'+r.s.c+';stroke:var(--bg);stroke-width:2'});});
+    function tag(txt,cx,cy,end){var t=mk('text',{class:'htx',x:cx,y:cy+4,'text-anchor':end?'end':'middle'},txt), b=t.getBBox();
+      var dx=Math.max(1-(b.x-4),Math.min(0,H.W-1-(b.x+b.width+4))); if(b.x-4>=1&&b.x+b.width+4<=H.W-1) dx=0;
+      if(dx) t.setAttribute('x',cx+dx);
+      g.insertBefore(mk('rect',{class:'htg',x:b.x-4+dx,y:b.y-1,width:b.width+8,height:b.height+2,rx:3}),t);}
+    tag(H.tag(H.x[i]),x,bot+13);
+    if(pick) tag(pick.s.a(pick.v),H.L-5,pick.y,true);
+    // value box, on the side with more room and away from the points
+    var mt=H.mark?H.mark(i):'', head=H.xt(H.x[i])+(mt?' · '+mt:''), bx=mk('g',{}), w=mk('text',{class:'hh',x:0,y:0},head,bx).getBBox().width, h=18;
+    rows.forEach(function(r){h+=16; mk('circle',{cx:4,cy:h-22,r:4,style:'fill:'+r.s.c},undefined,bx);
+      w=Math.max(w,13+mk('text',{class:r===pick?'hb':'',x:13,y:h-18},r.s.n+': '+r.s.t(i),bx).getBBox().width);});
+    var bw=w+16, bhh=h+4, bxX=0, bt=0, bs=1e9, lefts=[];
+    if(x+14+bw<=H.W-2) lefts.push(x+14); if(x-14-bw>=H.L+2) lefts.push(x-14-bw);
+    if(!lefts.length) lefts=(x-14-bw>=2?[x-14-bw]:[]).concat([Math.max(2,H.W-bw-2),Math.min(H.L+4,Math.max(2,H.W-bw-2))]);
+    if(!PX){PX=[]; H.S.forEach(function(s){H.x.forEach(function(xv,k){var v=s.y(k); if(v!==null&&v!==undefined&&!isNaN(v)) PX.push([H.X(xv),s.Y(v)]);});});}
+    lefts.forEach(function(lx,li){for(var k=0;k<=12;k++){var ty=H.T+2+(bot-H.T-bhh-4)*k/12, sc=li*2+k*0.1;
+      PX.forEach(function(p){if(p[0]>=lx-3&&p[0]<=lx+bw+3&&p[1]>=ty-3&&p[1]<=ty+bhh+3) sc+=1;});
+      rows.forEach(function(r){if(x>=lx-6&&x<=lx+bw+6&&r.y>=ty-6&&r.y<=ty+bhh+6) sc+=500;});
+      if(sc<bs){bs=sc;bxX=lx;bt=ty;}}});
+    bx.setAttribute('transform','translate('+(bxX+8).toFixed(1)+','+(bt+15).toFixed(1)+')');
+    var bg=mk('rect',{class:'hbx',x:-8,y:-15,width:w+16,height:h+4,rx:6},undefined,bx); bx.insertBefore(bg,bx.firstChild);
+    return head+'. '+rows.map(function(r){return r.s.n+' '+r.s.t(i);}).join(', ');
+  }
+  function go(i,py,say){var txt=draw(i,py); (H.peers?H.peers():[]).forEach(function(p){if(p&&p._hv) p._hv.at(H.x[i]);});
+    if(say&&LIVE) LIVE.textContent=txt||'';}
+  function all(){clear(); (H.peers?H.peers():[]).forEach(function(p){if(p&&p._hv) p._hv.clear();});}
+  function pt(e){var r=svg.getBoundingClientRect(); if(!r.width) return; var k=H.W/r.width, x=(e.clientX-r.left)*k, y=(e.clientY-r.top)*k;
+    if(y<0||y>H.H){all();return;}
+    var xv=H.x[0]+(x-H.X(H.x[0]))/((H.X(H.x[H.x.length-1])-H.X(H.x[0]))||1)*(H.x[H.x.length-1]-H.x[0]), i=near(xv);
+    if(H.mark) for(var j=0;j<H.x.length;j++) if(H.mark(j)&&Math.abs(H.X(H.x[j])-x)<=5) i=j; // easy to land on marked points
+    go(i,y,false);}
+  svg._hv={at:function(x){if(!svg._busy) draw(near(x),null);},clear:clear,all:all};
+  svg.classList.add('hvr'); svg.setAttribute('tabindex','0');
+  svg.setAttribute('aria-label',svg.getAttribute('aria-label')+'. Use the left and right arrow keys to read values.');
+  svg.addEventListener('pointerdown',function(e){hideOthers(svg);pt(e);});
+  svg.addEventListener('pointermove',pt);
+  svg.addEventListener('pointerleave',function(e){if(e.pointerType!=='touch') all();});
+  svg.addEventListener('blur',all);
+  svg.addEventListener('keydown',function(e){var n=H.x.length, i=cur<0?0:cur, st=e.shiftKey?10:1;
+    if(e.key==='ArrowRight') i=cur<0?0:Math.min(n-1,i+st); else if(e.key==='ArrowLeft') i=cur<0?n-1:Math.max(0,i-st);
+    else if(e.key==='Home') i=0; else if(e.key==='End') i=n-1; else if(e.key==='Escape'){all();return;} else return;
+    e.preventDefault(); go(i,null,true);});
+  HVS=HVS.filter(function(s){return document.contains(s);}); HVS.push(svg);
+}
+(function(){LIVE=document.createElement('div');LIVE.className='sr';LIVE.setAttribute('aria-live','polite');document.body.appendChild(LIVE);})();
+function hideOthers(svg){HVS.forEach(function(s){if(s!==svg&&s._hv) s._hv.clear();});}
+document.addEventListener('pointerdown',function(e){if(!(e.target.closest&&e.target.closest('svg.hvr'))) hideOthers(null);});
+function secs(t){return fx(t,2)+' s';}
+
 // ---------------- chart ----------------
+// Drawing width: the real width on screen, so text keeps its size on wide monitors, with the
+// height in proportion; a fixed upper limit in print, where a page is narrower than a monitor.
+var PRT=false;
+function dw(el,lo,base){return Math.round(Math.max(lo,Math.min(PRT?base:2600,(el&&el.clientWidth)||(base<800?420:760))));}
+function dh(W,base,h){return W>base?Math.round(h*W/base):h;}
 function chart(el,rec,opts){
   opts=opts||{}; el._rec=rec;
   var tr=rec.trace; if(!tr){el.innerHTML="<p class='note'>No trace: the simulation did not solve.</p>";return;}
-  var W=Math.round(Math.max(340,Math.min(900,el.clientWidth||760))),H=W<520?250:300,L=52,R=14,T=14,B=38, under=rec.event.under, m=rec.metrics;
+  var W=dw(el,340,900),H=W<520?250:dh(W,900,300),L=52,R=14,T=14,B=38, under=rec.event.under, m=rec.metrics;
   var thr=under?C.ufls_first_step_hz:C.overfreq_limit_hz;
   var fs=tr.f.slice(); if(rec.sfr) fs=fs.concat(rec.sfr.f);
   var lo=Math.min.apply(null,fs.concat([F0])), hi=Math.max.apply(null,fs.concat([F0]));
@@ -302,7 +399,7 @@ function chart(el,rec,opts){
   var tp=placeLabel(tl,12,lineCands(Y(thr),L,W-R,6,15),segs,dots,boxes,[L,T-4,W-R,H-B]);
   if(tp) s+="<text class='thr-t' x='"+tp[0].toFixed(1)+"' y='"+tp[1].toFixed(1)+"' text-anchor='"+tp[2]+"'>"+tl+"</text>"; else lg=tl;
   if(rec.sfr){var ps=rec.sfr.t.map(function(t,i){return X(t).toFixed(1)+','+Y(rec.sfr.f[i]).toFixed(1);}).join(' ');s+="<polyline class='sfr' points='"+ps+"'/>";}
-  var p=tr.t.map(function(t,i){return X(t).toFixed(1)+','+Y(tr.f[i]).toFixed(1);}).join(' ');
+  var TL=tline(rec), p=TL.map(function(o){return X(o.t).toFixed(1)+','+Y(o.f).toFixed(1);}).join(' ');
   s+="<polyline class='fl draw' points='"+p+"'/>";
   var el2="";
   if(m.extreme_hz!==null){var cls=CLS[m.margin_status]||'ok';
@@ -310,17 +407,27 @@ function chart(el,rec,opts){
     if(ep) s+="<text x='"+ep[0].toFixed(1)+"' y='"+ep[1].toFixed(1)+"' text-anchor='"+ep[2]+"' style='fill:var(--fg);font-weight:600'>"+et+"</text>";
     else el2="<span><i class='ci' style='background:var(--"+cls+")'></i>"+et+"</span>";}
   if(el._stop) el._stop();
-  el.innerHTML="<div class='play'><button type='button' class='pb' aria-label='Play the event: draw the frequency over time'>▶ Play event</button><span class='ro' aria-live='off'></span></div>"
+  el.innerHTML="<div class='play'><button type='button' class='pb' aria-label='Play the event: draw the frequency and voltage over time'>▶ Play event</button><span class='ro' aria-live='off'>"+HINT+"</span></div>"
     +s+"</svg><div class='lgd'><span><i></i>ANDES simulation (center-of-inertia frequency)</span>"+(rec.sfr?"<span><i class='d'></i>Low-order model check</span>":"")+"<span><i class='r'></i>"+lg+"</span>"+el2+"</div>";
-  player(el,rec,X,Y,t0,t1,T,H-B);
-  var vc=el.parentNode?q('.vchart',el.parentNode):null; if(vc) vchart(vc,rec);
+  var vc=el.parentNode?q('.vchart',el.parentNode):null, VS=vc?vchart(vc,rec):null, svg=q('svg',el), en=under?'nadir':'zenith';
+  player(el,rec,X,Y,t0,t1,T,H-B,VS);
+  hover(svg,{W:W,H:H,L:L,R:R,T:T,B:B,x:TL.map(function(o){return o.t;}),X:X,xt:secsAfter,tag:secs,
+    S:[{n:'Frequency',c:'var(--accent)',Y:Y,y:function(i){return TL[i].f;},t:function(i){return fx(TL[i].f,3)+' Hz';},a:function(v){return fx(v,3);}}]
+      .concat(rec.sfr?[{n:'Low-order check',c:'var(--muted)',Y:Y,y:function(i){var t=TL[i].t, a=rec.sfr.t; return t<0?F0:(t>a[a.length-1]+1e-6?null:lerp(a,rec.sfr.f,t));},t:function(i){return fx(this.y(i),3)+' Hz';},a:function(v){return fx(v,3);}}]:[]),
+    mark:function(i){return TL[i].fm?en:'';},peers:function(){return VS?[VS.svg]:[];}});
+  if(VS) hover(VS.svg,{W:VS.W,H:VS.H,L:VS.L,R:VS.R,T:VS.T,B:VS.B,x:TL.map(function(o){return o.t;}),X:VS.X,xt:secsAfter,tag:secs,
+    S:[{n:'Highest',c:'var(--accent)',Y:VS.Y,y:function(i){return TL[i].vx;},t:function(i){return fx(TL[i].vx,3)+' pu'+busTxt(TL[i].xb);},a:function(v){return fx(v,3);}},
+       {n:'Lowest',c:'var(--muted)',Y:VS.Y,y:function(i){return TL[i].v;},t:function(i){return fx(TL[i].v,3)+' pu'+busTxt(TL[i].nb);},a:function(v){return fx(v,3);}}],
+    mark:function(i){return TL[i].vm?'highest voltage':'';},peers:function(){return [svg];}});
 }
+var HINT='Point at a curve, or touch and drag, to read its values.';
+function secsAfter(t){return t<0?fx(-t,2)+' s before the event':fx(t,2)+' s after the event';}
 // Highest and lowest network-bus voltage over time, with the peak watch and flag levels.
 function vchart(el,rec){
-  var tr=rec.trace, m=rec.metrics; if(!tr||!tr.vx||m.v_peak_pu===undefined||m.v_peak_pu===null){el.innerHTML='';return;}
-  var W=Math.round(Math.max(340,Math.min(900,el.clientWidth||760))),H=W<520?190:200,L=52,R=14,T=12,B=38;
+  var tr=rec.trace, m=rec.metrics; if(!tr||!tr.vx||m.v_peak_pu===undefined||m.v_peak_pu===null){el.innerHTML='';return null;}
+  var W=dw(el,340,900),H=W<520?190:dh(W,900,200),L=52,R=14,T=12,B=38;
   var t0=tr.t[0], t1=tr.t[tr.t.length-1], lv=[[C.v_peak_watch_pu,'wk','Peak watch'],[C.v_peak_flag_pu,'vw','Peak flag']].filter(function(x){return x[0]!==undefined;});
-  var lo=Math.min.apply(null,tr.v.concat(tr.vx)), hi=Math.max.apply(null,tr.vx.concat(lv.length?[lv[0][0]]:[]));
+  var TL=tline(rec), lo=Math.min.apply(null,tr.v.concat(tr.vx)), hi=Math.max.apply(null,tr.vx.concat([m.v_peak_pu],lv.length?[lv[0][0]]:[]));
   if(lv.length>1&&hi>=lv[1][0]-0.03) hi=Math.max(hi,lv[1][0]);
   var pad=(hi-lo)*0.1||0.02; lo-=pad; hi+=pad;
   var X=function(t){return L+(t-t0)/(t1-t0)*(W-L-R);}, Y=function(v){return T+(hi-v)/(hi-lo)*(H-T-B);};
@@ -329,63 +436,71 @@ function vchart(el,rec){
   for(var tt=0; tt<=t1; tt+=(W<520?5:(t1>12?2:1))) s+="<text x='"+X(tt).toFixed(1)+"' y='"+(H-19)+"' text-anchor='middle'>"+tt+"</text>";
   s+="<text x='"+((L+W-R)/2)+"' y='"+(H-3)+"' text-anchor='middle'>Time after the event (s)</text><text x='12' y='"+(T+(H-T-B)/2)+"' transform='rotate(-90 12 "+(T+(H-T-B)/2)+")' text-anchor='middle'>Voltage (pu)</text>";
   function xs(a){return tr.t.map(X);} function ys(a){return a.map(Y);}
-  var segs=segsOf(xs(),ys(tr.vx)).concat(segsOf(xs(),ys(tr.v))), px=X(m.t_v_peak_s), py=Y(m.v_peak_pu), dots=[[px,py,8]], boxes=[], leg=[];
+  var segs=segsOf(TL.map(function(o){return X(o.t);}),TL.map(function(o){return Y(o.vx);})).concat(segsOf(xs(),ys(tr.v))), px=X(m.t_v_peak_s), py=Y(m.v_peak_pu), dots=[[px,py,8]], boxes=[], leg=[];
   var pt='Peak '+fx(m.v_peak_pu,3)+' pu (bus '+m.v_peak_bus+')', pp=placeLabel(pt,12,[[px+9,py-7,'start'],[px+9,py+15,'start'],[px-9,py-7,'end'],[px-9,py+15,'end'],[px+22,py-3,'start'],[px+30,py+26,'start'],[px-9,py+30,'end']],segs.concat(lv.filter(function(l){return l[0]<=hi;}).map(function(l){return [L,Y(l[0]),W-R,Y(l[0])];})),dots,boxes,[L,T-6,W-R,H-B]);
   lv.forEach(function(l){if(l[0]>hi) return; var y=Y(l[0]);
     s+="<line x1='"+L+"' x2='"+(W-R)+"' y1='"+y.toFixed(1)+"' y2='"+y.toFixed(1)+"' style='stroke:var(--"+l[1]+");stroke-dasharray:6 4;stroke-width:1.4'/>";
     var tx=l[2]+' '+fx(l[0],2)+' pu', p=placeLabel(tx,12,lineCands(y,L,W-R,5,14),segs,dots,boxes,[L,T-6,W-R,H-B]);
     if(p) s+="<text x='"+p[0].toFixed(1)+"' y='"+p[1].toFixed(1)+"' text-anchor='"+p[2]+"' style='fill:var(--"+l[1]+");font-weight:600'>"+tx+"</text>"; else leg.push([l[1],tx]);});
-  function pts(a){return tr.t.map(function(t,i){return X(t).toFixed(1)+','+Y(a[i]).toFixed(1);}).join(' ');}
-  s+="<polyline class='vn' points='"+pts(tr.v)+"'/><polyline class='vx' points='"+pts(tr.vx)+"'/>";
+  function pts(k){return TL.map(function(o){return X(o.t).toFixed(1)+','+Y(o[k]).toFixed(1);}).join(' ');}
+  s+="<polyline class='vn' points='"+pts('v')+"'/><polyline class='vx' points='"+pts('vx')+"'/>";
   s+="<circle cx='"+px.toFixed(1)+"' cy='"+py.toFixed(1)+"' r='5' style='fill:var(--bg);stroke:var(--"+CLS[pkSt(m)]+");stroke-width:2.5'/>";
   if(pp) s+="<text x='"+pp[0].toFixed(1)+"' y='"+pp[1].toFixed(1)+"' text-anchor='"+pp[2]+"' style='fill:var(--fg);font-weight:600'>"+pt+"</text>";
   el.innerHTML="<h3>Bus voltage</h3>"+s+"</svg><div class='lgd'><span><i></i>Highest network-bus voltage</span><span><i class='vn'></i>Lowest</span>"
     +(pp?'':"<span>○ "+pt+"</span>")+leg.map(function(l){return "<span><i style='border-top:2px dashed var(--"+l[0]+")'></i>"+l[1]+"</span>";}).join('')+"</div>";
+  return {svg:q('svg',el),X:X,Y:Y,W:W,H:H,L:L,R:R,T:T,B:B};
 }
 // Voltage results from the metrics and the report's criteria.
 function pkSt(m){var v=m.v_peak_pu; if(v===null||v===undefined) return null; return v>=C.v_peak_flag_pu?'flag':(v>=C.v_peak_watch_pu?'watch':'ok');}
 function enSt(m){var v=m.v_end_max_pu; if(v===null||v===undefined) return null; if(!(m.v_end_rise_pu>EX.v_rise_pu)) return 'ok'; return v>=C.v_end_flag_pu?'flag':(v>=C.v_end_watch_pu?'watch':'ok');}
 function battWords(b){return (b.end_mw||b.peak_mw)<0?['charging','room','absorbed']:['discharging','energy','delivered'];}
-// Play the event: the curve grows with time, a dot follows it, and a readout shows
-// the time, frequency and RoCoF over the last window; it pauses briefly at the nadir or zenith.
-function fAt(tr,t){var a=tr.t,f=tr.f; if(t<=a[0]) return f[0]; if(t>=a[a.length-1]) return f[f.length-1];
-  var lo=0,hi=a.length-1; while(hi-lo>1){var mid=(lo+hi)>>1; if(a[mid]<=t) lo=mid; else hi=mid;}
-  return f[lo]+(f[hi]-f[lo])*(t-a[lo])/(a[hi]-a[lo]);}
-function player(el,rec,X,Y,t0,t1,yTop,yBot){
-  var tr=rec.trace, svg=q('svg',el), line=q('polyline.fl',el), btn=q('.play .pb',el), ro=q('.play .ro',el), m=rec.metrics;
-  if(!svg||!line||!btn) return;
-  var full=line.getAttribute('points'), NS='http://www.w3.org/2000/svg', raf=null, dot=null, cur=null;
-  var dur=Math.max(3500,(t1-t0)*210), hold=m.extreme_hz!==null?900:0, W=C.rocof_window_s;
-  function mk(tag,cls){var e=document.createElementNS(NS,tag);e.setAttribute('class',cls);svg.appendChild(e);return e;}
-  function readout(t){var f=fAt(tr,t), txt='t = '+fx(Math.max(t,0),2)+' s · f = '+fx(f,3)+' Hz';
-    if(t>=W) txt+=' · RoCoF (last '+W+' s) '+sgn((f-fAt(tr,t-W))/W,3)+' Hz/s';
-    ro.textContent=txt;}
-  function frame(ts){
-    var t=ts<0?t0:t0+ts*(t1-t0), pts=[];
-    for(var i=0;i<tr.t.length&&tr.t[i]<=t;i++) pts.push(X(tr.t[i]).toFixed(1)+','+Y(tr.f[i]).toFixed(1));
-    var f=fAt(tr,t); pts.push(X(t).toFixed(1)+','+Y(f).toFixed(1));
-    line.setAttribute('points',pts.join(' '));
-    dot.setAttribute('cx',X(t).toFixed(1)); dot.setAttribute('cy',Y(f).toFixed(1));
-    cur.setAttribute('x1',X(t).toFixed(1)); cur.setAttribute('x2',X(t).toFixed(1));
-    readout(t);}
-  function stop(done){if(raf) cancelAnimationFrame(raf); raf=null; btn.classList.remove('on');
-    btn.textContent=done?'↺ Replay':'▶ Play event'; line.setAttribute('points',full);
-    if(dot){dot.remove();dot=null;} if(cur){cur.remove();cur=null;}}
+// Play the event: both curves grow together, a dot follows each one, and a readout shows
+// the time, frequency, RoCoF over the last window and highest voltage. It pauses briefly at
+// the voltage peak (when the event raised the voltage) and at the nadir or zenith.
+function player(el,rec,X,Y,t0,t1,yTop,yBot,VS){
+  var TL=tline(rec), ts=TL.map(function(o){return o.t;}), svg=q('svg',el), btn=q('.play .pb',el), ro=q('.play .ro',el), m=rec.metrics;
+  if(!svg||!btn) return;
+  var NS='http://www.w3.org/2000/svg', raf=null, extra=[], W=C.rocof_window_s, dur=Math.max(3500,(t1-t0)*210);
+  var cv=[{svg:svg,sel:'polyline.fl',k:'f',X:X,Y:Y,c:'var(--accent)'}];
+  if(VS) cv.push({svg:VS.svg,sel:'polyline.vx',k:'vx',X:VS.X,Y:VS.Y,c:'var(--accent)'},{svg:VS.svg,sel:'polyline.vn',k:'v',X:VS.X,Y:VS.Y,c:'var(--muted)'});
+  cv.forEach(function(c){c.line=q(c.sel,c.svg);c.full=c.line.getAttribute('points');c.ys=TL.map(function(o){return o[c.k];});});
+  var stops=[]; if(VS&&m.v_peak_rise_pu>0.01) stops.push([m.t_v_peak_s,'voltage peak']);
+  if(m.extreme_hz!==null) stops.push([m.t_extreme_s,rec.event.under?'nadir':'zenith']);
+  stops.sort(function(a,b){return a[0]-b[0];});
+  function mk(par,tag,cls){var e=document.createElementNS(NS,tag);e.setAttribute('class',cls);par.appendChild(e);extra.push(e);return e;}
+  // keep the space of the longest readout free, so the charts do not move while playing
+  function room(){if(!ro.offsetWidth) return; var h=ro.innerHTML; ro.style.minHeight=''; ro.textContent='t = 00.00 s · f = 00.000 Hz · RoCoF (last '+W+' s) +0.000 Hz/s'+(VS?' · highest V = 0.000 pu (bus 00)':'')+' · zenith';
+    ro.style.minHeight=ro.offsetHeight+'px'; ro.innerHTML=h;}
+  room();
+  function readout(t,note){var i=0; while(i<TL.length-1&&TL[i+1].t<=t+1e-6) i++;
+    var f=lerp(ts,cv[0].ys,t), txt='t = '+fx(Math.max(t,0),2)+' s · f = '+fx(f,3)+' Hz';
+    if(t>=W) txt+=' · RoCoF (last '+W+' s) '+sgn((f-lerp(ts,cv[0].ys,t-W))/W,3)+' Hz/s';
+    if(VS) txt+=' · highest V = '+fx(lerp(ts,cv[1].ys,t),3)+' pu'+busTxt(TL[i].xb);
+    ro.textContent=txt+(note?' · '+note:'');}
+  function frame(t,note){
+    cv.forEach(function(c){var pts=[]; for(var i=0;i<TL.length&&ts[i]<=t;i++) pts.push(c.X(ts[i]).toFixed(1)+','+c.Y(c.ys[i]).toFixed(1));
+      var x=c.X(t).toFixed(1), y=c.Y(lerp(ts,c.ys,t)).toFixed(1); pts.push(x+','+y); c.line.setAttribute('points',pts.join(' '));
+      c.dot.setAttribute('cx',x);c.dot.setAttribute('cy',y); if(c.cur){c.cur.setAttribute('x1',x);c.cur.setAttribute('x2',x);}});
+    readout(t,note);}
+  function stop(done){if(raf) cancelAnimationFrame(raf); raf=null; btn.classList.remove('on'); btn.textContent=done?'↺ Replay':'▶ Play event';
+    cv.forEach(function(c){c.line.setAttribute('points',c.full);c.svg._busy=false;}); extra.forEach(function(e){e.remove();}); extra=[];}
   el._stop=function(){stop(false);};
   btn.addEventListener('click',function(){
-    if(raf){stop(false);ro.textContent='';return;}
-    line.classList.remove('draw'); line.style.strokeDasharray='none';
-    cur=mk('line','pcur'); cur.setAttribute('y1',yTop); cur.setAttribute('y2',yBot);
-    dot=mk('circle','pdot'); dot.setAttribute('r','5.5');
+    if(raf){stop(false);ro.textContent=HINT;return;}
+    hideOthers(null); room();
+    cv.forEach(function(c){c.svg._busy=true;c.line.classList.remove('draw');
+      if(c.k!=='v'){c.cur=mk(c.svg,'line','pcur');c.cur.setAttribute('y1',c.k==='f'?yTop:VS.T);c.cur.setAttribute('y2',c.k==='f'?yBot:VS.H-VS.B);}
+      c.dot=mk(c.svg,'circle','pdot');c.dot.setAttribute('r',c.k==='v'?'4':'5.5');c.dot.style.fill=c.c;});
+    cv[0].line.style.strokeDasharray='none';
     btn.classList.add('on'); btn.textContent='■ Stop';
-    var tx=m.t_extreme_s, fracX=tx===null||tx===undefined?2:(tx-t0)/(t1-t0), start=null, held=0, holding=false, hs=0;
+    var t=t0, last=null, n=0, until=null;
     function step(now){
-      if(start===null) start=now;
-      var el2=now-start-held, frac=el2/dur;
-      if(!holding&&hold&&frac>=fracX&&hs===0){holding=true;hs=now;}
-      if(holding){frame(fracX); if(now-hs>=hold){holding=false;held+=now-hs;hs=-1;} raf=requestAnimationFrame(step); return;}
-      if(frac>=1){frame(1); stop(true); readout(t1); return;}
-      frame(frac); raf=requestAnimationFrame(step);}
+      if(last===null) last=now; var dt=Math.min(100,now-last); last=now;
+      if(until!==null){if(now<until){raf=requestAnimationFrame(step);return;} until=null; dt=0;}
+      t+=dt/dur*(t1-t0);
+      if(n<stops.length&&t>=stops[n][0]){t=stops[n][0];frame(t,stops[n][1]);n++;until=now+900;raf=requestAnimationFrame(step);return;}
+      if(t>=t1){stop(true);readout(t1);return;}
+      frame(t);raf=requestAnimationFrame(step);}
     raf=requestAnimationFrame(step);});
 }
 // Place a text label where it does not cross the plotted curves, points or other labels.
@@ -428,9 +543,10 @@ function detail(el,rec){
     ['Power step seen',rec.dp_step_mw===null?'–':fx(rec.dp_step_mw,0)+' MW'],['Inertia online',fx(rec.ek_mws/1000,1)+' GW·s'],
     ['Lowest V at end',m.v_end_min_pu?fx(m.v_end_min_pu,3)+' pu (bus '+m.v_end_min_bus+')':'–']
   ].concat(m.v_peak_pu?[['Highest V, peak',fx(m.v_peak_pu,3)+' pu (bus '+m.v_peak_bus+')'],['Rise from before / when',sgn(m.v_peak_rise_pu,3)+' pu / '+fx(m.t_v_peak_s,2)+' s'],
-    ['Time above '+fx(C.v_peak_watch_pu,2)+' pu',fx(m.v_above_watch_s,2)+' s'],
+    ['Time above '+fx(C.v_peak_watch_pu,2)+' pu, peak bus',fx(m.v_above_watch_s,2)+' s (bus '+m.v_peak_bus+')']].concat(m.v_above_longest_s===undefined?[]:[
+    ['Time above '+fx(C.v_peak_watch_pu,2)+' pu, longest',fx(m.v_above_longest_s,2)+' s'+(m.v_above_longest_bus?' (bus '+m.v_above_longest_bus+')':'')]],[
     ['Highest V at end',fx(m.v_end_max_pu,3)+' pu (bus '+m.v_end_max_bus+', '+sgn(m.v_end_rise_pu,3)+')'],
-    ['Local <abbr title="rate of change of frequency">RoCoF</abbr>, largest',fx(m.rocof_local_hz_s,3)+' Hz/s (bus '+m.rocof_local_bus+')']]:[]).concat(rec.ffr?[['FFR battery'+(rec.ffr.mode?' ('+rec.ffr.mode+')':''),rec.ffr.triggered?'triggered '+fx(rec.ffr.t_trigger_s,2)+' s after the event':'not triggered']]:[]).concat(rec.storage?[['Storage droop, peak / end',sgn(rec.storage.peak_mw,1)+' / '+sgn(rec.storage.end_mw,1)+' MW ('+(rec.storage.end_mw<0?'charging':'discharging')+')']]:[]).concat(battRows(rec)).map(function(a){return "<div><span>"+a[0]+"</span><b>"+a[1]+"</b></div>";}).join('')+"</div>";
+    ['Local <abbr title="rate of change of frequency">RoCoF</abbr>, largest',fx(m.rocof_local_hz_s,3)+' Hz/s (bus '+m.rocof_local_bus+')']]):[]).concat(rec.ffr?[['FFR battery'+(rec.ffr.mode?' ('+rec.ffr.mode+')':''),rec.ffr.triggered?'triggered '+fx(rec.ffr.t_trigger_s,2)+' s after the event':'not triggered']]:[]).concat(rec.storage?[['Storage droop, peak / end',sgn(rec.storage.peak_mw,1)+' / '+sgn(rec.storage.end_mw,1)+' MW ('+(rec.storage.end_mw<0?'charging':'discharging')+')']]:[]).concat(battRows(rec)).map(function(a){return "<div><span>"+a[0]+"</span><b>"+a[1]+"</b></div>";}).join('')+"</div>";
   h+="<ul class='reasons'>"+m.reasons.map(function(r){return '<li>'+esc(r)+'</li>';}).join('')+"</ul>";
   el.innerHTML=h;
 }
@@ -478,7 +594,7 @@ function kpis(rec){
 }
 // Summary values count up to their result (frequencies from nominal, others from zero).
 function countUp(){
-  if(RM) return;
+  if(RM||PRT) return;                       // never print a value that is still counting
   qa('#kpis .v').forEach(function(v){
     var mt=/^([+\-]?)(\d+)\.(\d+)(.*)$/.exec(v.textContent); if(!mt) return;
     var sign=mt[1], dec=mt[3].length, to=parseFloat(mt[2]+'.'+mt[3]), suf=mt[4];
@@ -545,26 +661,32 @@ function heat(scan,el,sel){
 }
 // ---------------- trend with IBR share (one event size) ----------------
 function trend(el,scan,mw,cur){
-  if(!el) return; el._trend=[scan,mw,cur];
+  if(!el) return; el._trend=[scan,mw,cur]; HQ=[]; TW.clientWidth=window.innerWidth<=960?el.clientWidth:Math.max(0,(el.clientWidth-14)/2);
   var under=scan.kind==='gen_loss', cells=D.steps.map(function(s){return scan.cells.filter(function(x){return x.step===s.step&&Math.round(x.event.mw)===mw;})[0];});
   var t=q('.trend-title',el.closest('.panel')); if(t) t.textContent=(under?'Generation loss ':'Load trip ')+mw+' MW: how the result changes with IBR share';
   var h="<div class='grid2 tgrid'><div>"+tplot(cells,cur,function(m){return m.extreme_hz;},under?'Nadir (Hz)':'Zenith (Hz)',[{v:under?C.ufls_first_step_hz:C.overfreq_limit_hz,c:'vw',l:under?'First UFLS step':'Over-frequency limit'}],3,'margin_status')
        +"</div><div>"+tplot(cells,cur,function(m){return m.rocof_hz_s;},'RoCoF (Hz/s)',[{v:C.rocof_watch_hz_s,c:'wk',l:'Watch'},{v:C.rocof_flag_hz_s,c:'vw',l:'Flag'}],2,'rocof_status')+"</div>"
        +(cells.some(function(c){return c.metrics.v_peak_pu;})?"<div>"+tplot(cells,cur,function(m){return m.v_peak_pu;},'Highest bus voltage (pu)',[{v:C.v_peak_watch_pu,c:'wk',l:'Watch'},{v:C.v_peak_flag_pu,c:'vw',l:'Flag'}],3,pkSt)+"</div>":"")+"</div>";
   var miss=cells.filter(function(c){return c.metrics.extreme_hz===null;}).map(function(c){return fx(c.ibr_share_pct,0)+'%';});
-  h+="<p class='note'>Each point is one simulation of the same event as more units are replaced by IBRs; the larger ring marks the selected cell. Symbols as in the map."+(miss.length?" No value (loss of synchronism or not solved) at "+miss.join(', ')+".":"")+"</p>";
-  el.innerHTML=h;
+  h+="<p class='note'>Each point is one simulation of the same event as more units are replaced by IBRs; the larger ring marks the selected cell. Symbols as in the map."+(miss.length?" No value (loss of synchronism or not solved) at "+miss.join(', ')+".":"")+" <span class='hhint'>"+HINT+"</span></p>";
+  el.innerHTML=h; qa('svg[role=img]',el).forEach(function(v,i){if(HQ[i]) hover(v,HQ[i]);});
 }
+var HQ=[], TW={clientWidth:0};
 function tplot(cells,cur,get,label,lines,dec,stk){
-  var W=Math.round(Math.max(300,Math.min(560,(q('.htrend')||{}).clientWidth/2||420))),H=210,L=50,R=10,T=12,B=34;
+  var W=dw(TW,300,560),H=Math.min(300,dh(W,560,210)),L=50,R=10,T=12,B=34;
   var xs=cells.map(function(c){return c.ibr_share_pct;}), ys=cells.map(function(c){return get(c.metrics);}).filter(function(v){return v!==null&&v!==undefined;});
   var all=ys.concat(lines.map(function(l){return l.v;})); if(!ys.length) return "<p class='note'>No values for this size.</p>";
   var lo=Math.min.apply(null,all), hi=Math.max.apply(null,all), pad=(hi-lo)*0.1||0.05; lo-=pad; hi+=pad;
   var X=function(x){return L+(x-0)/(100-0)*(W-L-R);}, Y=function(y){return T+(hi-y)/(hi-lo)*(H-T-B);};
+  var U=/\((.*)\)/.exec(label), nm=label.replace(/ \(.*/,''), OK=cells.filter(function(c){var v=get(c.metrics);return v!==null&&v!==undefined;});
+  function stOf(c){return (typeof stk==='function'?stk(c.metrics):c.metrics[stk])||'ok';}
+  HQ.push({W:W,H:H,L:L,R:R,T:T,B:B,x:OK.map(function(c){return c.ibr_share_pct;}),X:X,xt:function(x){return fx(x,1)+' % IBR share';},tag:function(x){return fx(x,1)+'%';},
+    S:[{n:nm,c:'var(--accent)',Y:Y,y:function(i){return get(OK[i].metrics);},t:function(i){var c=OK[i];return fx(get(c.metrics),dec)+' '+U[1]+' '+SYM[stOf(c)]+' '+NAME[stOf(c)];},a:function(v){return fx(v,dec);}}],
+    mark:function(i){return OK[i].step+' unit'+(OK[i].step===1?'':'s')+' replaced';}});
   var s="<svg viewBox='0 0 "+W+" "+H+"' role='img' aria-label='"+esc(label)+" against IBR share'>", st=niceStep((hi-lo)/4);
   for(var g=Math.ceil(lo/st)*st; g<=hi; g+=st){s+="<line class='grid' x1='"+L+"' x2='"+(W-R)+"' y1='"+Y(g).toFixed(1)+"' y2='"+Y(g).toFixed(1)+"'/><text x='"+(L-5)+"' y='"+(Y(g)+4).toFixed(1)+"' text-anchor='end'>"+g.toFixed(st<0.1?2:(st<1?1:0))+"</text>";}
-  [0,25,50,75,100].forEach(function(x){s+="<text x='"+X(x).toFixed(1)+"' y='"+(H-16)+"' text-anchor='"+(x===100?'end':(x===0?'start':'middle'))+"'>"+x+"%</text>";});
-  s+="<text x='"+((L+W-R)/2)+"' y='"+(H-2)+"' text-anchor='middle'>IBR share of generation</text>";
+  [0,25,50,75,100].forEach(function(x){s+="<text x='"+X(x).toFixed(1)+"' y='"+(H-18)+"' text-anchor='"+(x===100?'end':(x===0?'start':'middle'))+"'>"+x+"%</text>";});
+  s+="<text x='"+((L+W-R)/2)+"' y='"+(H-4)+"' text-anchor='middle'>IBR share of generation</text>";
   s+="<text x='11' y='"+(T+(H-T-B)/2)+"' transform='rotate(-90 11 "+(T+(H-T-B)/2)+")' text-anchor='middle'>"+esc(label)+"</text>";
   var px=[],py=[],dots=[],boxes=[],leg=[];
   cells.forEach(function(c){var v=get(c.metrics); if(v!==null&&v!==undefined){px.push(X(c.ibr_share_pct));py.push(Y(v));dots.push([X(c.ibr_share_pct),Y(v),(c.step===cur?9:6)]);}});
@@ -578,7 +700,7 @@ function tplot(cells,cur,get,label,lines,dec,stk){
   cells.forEach(function(c,ci){var v=get(c.metrics); var x=X(c.ibr_share_pct);
     if(v===null||v===undefined){s+="<text x='"+x.toFixed(1)+"' y='"+(H-B-4)+"' text-anchor='middle' style='fill:var(--muted)'>×</text>";return;}
     var stt=(typeof stk==='function'?stk(c.metrics):c.metrics[stk])||'ok', y=Y(v);
-    s+="<circle class='tp' cx='"+x.toFixed(1)+"' cy='"+y.toFixed(1)+"' r='"+(c.step===cur?7:4)+"' style='animation-delay:"+(ci*90)+"ms;fill:var(--bg);stroke:var(--"+CLS[stt]+");stroke-width:"+(c.step===cur?3:2)+"'><title>"+fx(c.ibr_share_pct,1)+"% IBR: "+fx(v,dec)+"</title></circle>";});
+    s+="<circle class='tp' cx='"+x.toFixed(1)+"' cy='"+y.toFixed(1)+"' r='"+(c.step===cur?7:4)+"' style='animation-delay:"+(ci*90)+"ms;fill:var(--bg);stroke:var(--"+CLS[stt]+");stroke-width:"+(c.step===cur?3:2)+"'/>";});
   s+="</svg>";
   if(leg.length) s+="<div class='lgd'>"+leg.map(function(l){return "<span><i style='border-top:2px dashed var(--"+l.c+")'></i>"+esc(l.l)+" ("+fx(l.v,dec)+")</span>";}).join('')+"</div>";
   return s;
@@ -594,10 +716,11 @@ D.scans.forEach(function(scan){
 });
 
 // ---------------- compare support options (main event) ----------------
+var SHORT={none:'No support',ibr_droop:'IBR droop',ffr:'FFR',storage:'Storage',ffr_storage:'FFR + storage'}; // small screens
 function compareView(){
   var el=q('#cmp-chart'), tb=q('#cmp-body'), L0=D.compare||[]; if(!el||!tb||!L0.length) return;
   var CS=[['--c1',''],['--c2','14 5'],['--c3','5 4'],['--c4','12 4 2 4']], under=D.main.event.under, thr=under?C.ufls_first_step_hz:C.overfreq_limit_hz;
-  var W=Math.round(Math.max(340,Math.min(1100,el.clientWidth||900))),H=W<520?270:330,L=52,R=14,T=14,B=38, all=[F0,thr], ref=null;
+  var W=dw(el,340,1100),H=W<520?270:dh(W,1100,330),L=52,R=14,T=14,B=38, all=[F0,thr], ref=null;
   L0.forEach(function(c){if(c.record.trace){all=all.concat(c.record.trace.f); ref=ref||c.record.trace;}});
   if(!ref){el.innerHTML="<p class='note'>No option solved.</p>";return;}
   var lo=Math.min.apply(null,all), hi=Math.max.apply(null,all), pad=(hi-lo)*0.08||0.05; lo-=pad; hi+=pad;
@@ -614,7 +737,13 @@ function compareView(){
   s+="<line x1='"+L+"' x2='"+(W-R)+"' y1='"+Y(thr).toFixed(1)+"' y2='"+Y(thr).toFixed(1)+"' style='stroke:var(--vw);stroke-width:1.5;stroke-dasharray:7 4'/>";
   if(p) s+="<text x='"+p[0].toFixed(1)+"' y='"+p[1].toFixed(1)+"' text-anchor='"+p[2]+"' style='fill:var(--vw);font-weight:600'>"+tl+"</text>";
   function sw(i){return "<svg class='cswatch' viewBox='0 0 30 8' aria-hidden='true'><line x1='0' x2='30' y1='4' y2='4' style='stroke:var("+CS[i][0]+");stroke-width:3;stroke-dasharray:"+(CS[i][1]||'none')+"'/></svg>";}
-  el.innerHTML=s+"</svg><div class='lgd'>"+L0.map(function(c,i){return "<span>"+sw(i)+esc(c.label)+"</span>";}).join('')+(p?'':"<span><i class='r'></i>"+tl+"</span>")+"</div>";
+  el.innerHTML=s+"</svg><div class='lgd'>"+L0.map(function(c,i){return "<span>"+sw(i)+esc(c.label)+"</span>";}).join('')+(p?'':"<span><i class='r'></i>"+tl+"</span>")+"</div><p class='note hhint'>"+HINT+"</p>";
+  var LL=L0.map(function(c){return c.record.trace?tline(c.record):null;}), xs=[];
+  LL.forEach(function(a){if(a) a.forEach(function(o){xs.push(o.t);});}); xs=xs.sort(function(a,b){return a-b;}).filter(function(x,i){return !i||x-xs[i-1]>1e-6;});
+  var ext={}; L0.forEach(function(c){var m=c.record.metrics; if(c.record.trace&&m.extreme_hz!==null){var k=fx(m.t_extreme_s,3); ext[k]=(ext[k]?ext[k]+', ':(under?'nadir: ':'zenith: '))+c.label;}});
+  var LA=LL.map(function(a){return a?[a.map(function(o){return o.t;}),a.map(function(o){return o.f;})]:null;});
+  hover(q('svg',el),{W:W,H:H,L:L,R:R,T:T,B:B,x:xs,X:X,xt:secsAfter,tag:secs,mark:function(i){return ext[fx(xs[i],3)]||'';},
+    S:L0.map(function(c,j){return {n:W<520?(SHORT[c.option]||c.label):c.label,c:'var('+CS[j][0]+')',Y:Y,y:function(i){return LA[j]?lerp(LA[j][0],LA[j][1],xs[i]):null;},t:function(i){return fx(this.y(i),3)+' Hz';},a:function(v){return fx(v,3);}};})});
   tb.innerHTML=L0.map(function(c,i){var m=c.record.metrics, b=c.record.battery, pw='–', en='–', ho='–';
     if(b&&(b.peak_mw||b.end_mw)){pw=fx(Math.abs(b.peak_mw),0)+' MW '+battWords(b)[0]; en=fx(Math.abs(b.energy_run_mwh),2)+' MWh; '+fx(b.mwh_per_min,2)+' per min';
       if(b.status) ho=SYM[b.status]+' '+(b.can_hold_min===null?'–':fx(b.can_hold_min,1)+' of '+fx(b.hold_min,0)+' min');}
@@ -638,9 +767,9 @@ function compareView(){
 // ---------------- CSV ----------------
 function rows(){
   var out=[['record','event','event_bus','event_mw','ibr_step','ibr_share_pct','ibr_units','result','nadir_or_zenith_hz','time_to_extreme_s','rocof_hz_s','settling_hz','settled','margin_hz','ek_mws','power_step_mw','sim_status','notes',
-    'frequency_result','voltage_result','v_peak_pu','v_peak_bus','v_peak_time_s','v_peak_rise_pu','v_above_watch_s','v_end_max_pu','v_end_max_bus','v_end_rise_pu','local_rocof_hz_s','local_rocof_bus','battery_result','battery_peak_mw','battery_end_mw','battery_energy_run_mwh','battery_can_hold_min']];
+    'frequency_result','voltage_result','v_peak_pu','v_peak_bus','v_peak_time_s','v_peak_rise_pu','v_above_watch_s','v_end_max_pu','v_end_max_bus','v_end_rise_pu','local_rocof_hz_s','local_rocof_bus','battery_result','battery_peak_mw','battery_end_mw','battery_energy_run_mwh','battery_can_hold_min','v_above_longest_s','v_above_longest_bus']];
   function add(kind,r){var m=r.metrics, b=r.battery||{};out.push([kind,r.event.kind,r.event.bus,r.event.mw,r.step,r.ibr_share_pct,(r.ibr_units||[]).join(' '),m.status,m.extreme_hz,m.t_extreme_s,m.rocof_hz_s,m.settle_hz,m.settled,m.margin_hz,r.ek_mws,r.dp_step_mw,r.status_sim,m.reasons.join(' | '),
-    m.freq_status,m.voltage_status,m.v_peak_pu,m.v_peak_bus,m.t_v_peak_s,m.v_peak_rise_pu,m.v_above_watch_s,m.v_end_max_pu,m.v_end_max_bus,m.v_end_rise_pu,m.rocof_local_hz_s,m.rocof_local_bus,m.battery_status,b.peak_mw,b.end_mw,b.energy_run_mwh,b.can_hold_min]);}
+    m.freq_status,m.voltage_status,m.v_peak_pu,m.v_peak_bus,m.t_v_peak_s,m.v_peak_rise_pu,m.v_above_watch_s,m.v_end_max_pu,m.v_end_max_bus,m.v_end_rise_pu,m.rocof_local_hz_s,m.rocof_local_bus,m.battery_status,b.peak_mw,b.end_mw,b.energy_run_mwh,b.can_hold_min,m.v_above_longest_s,m.v_above_longest_bus]);}
   add('main',D.main); D.unit_trips.forEach(function(r){add('unit_trip',r);});
   D.scans.forEach(function(s){s.cells.forEach(function(r){add('scan_'+s.kind,r);});});
   (D.compare||[]).forEach(function(c){add('compare_'+c.option,c.record);});
@@ -658,12 +787,14 @@ var t0='auto'; try{t0=localStorage.getItem('frs-theme')||'auto';}catch(e){}
 setTheme(t0,false);
 qa('.theme button').forEach(function(b){b.addEventListener('click',function(){setTheme(b.dataset.theme,true);});});
 var pb=q('#btn-print'); if(pb) pb.addEventListener('click',function(){window.print();});
-window.addEventListener('beforeprint',function(){focus(D.main);setCards(D.main);compareView();});
-window.addEventListener('afterprint',syncCards);
+function redraw(all){qa('.chart').forEach(function(c){if(c._rec) chart(c,c._rec);});
+  qa(all?'.htrend':'.view.on .htrend').forEach(function(t){if(t._trend) trend(t,t._trend[0],t._trend[1],t._trend[2]);}); compareView();}
+window.addEventListener('beforeprint',function(){PRT=true;CARDS=null;focus(D.main);setCards(D.main);redraw(true);});
+window.addEventListener('afterprint',function(){PRT=false;redraw(true);syncCards();});
 var mb=q('#btn-main'); if(mb) mb.addEventListener('click',function(){focus(D.main);show('overview');window.scrollTo(0,0);});
 
 var cur=null, rz=null;
-window.addEventListener('resize',function(){clearTimeout(rz);rz=setTimeout(function(){qa('.chart').forEach(function(c){if(c._rec) chart(c,c._rec);});qa('.view.on .htrend').forEach(function(t){if(t._trend) trend(t,t._trend[0],t._trend[1],t._trend[2]);});compareView();navFade();},200);});
+window.addEventListener('resize',function(){clearTimeout(rz);rz=setTimeout(function(){redraw(false);navFade();},200);});
 (function(){var nv=q('.nav'); if(nv) nv.addEventListener('scroll',navFade,{passive:true});
   function relayout(){D.scans.forEach(function(scan){var v=q('.view[data-v="'+scan.kind+'"]'); if(!v) return; heat(scan,q('.heatgrid',v),q('select',v));});}
   if(PHONE.addEventListener) PHONE.addEventListener('change',relayout); else if(PHONE.addListener) PHONE.addListener(relayout);})();
@@ -688,7 +819,7 @@ if(mainBadge&&(ms==='flag'||ms==='watch')){mainBadge.textContent='!';mainBadge.c
       else if(b===39) t+=' It is not tripped in this tool.';
     } else t='Bus '+b+': network bus.';
     var fr=FOCUS||D.main, vb=fr.buses, k=vb?vb.bus.indexOf(b):-1;
-    if(k>=0&&(MAPMODE==='volts'||!u)) t+=' '+fr.event.label+': voltage '+fx(vb.v_pre[k],3)+' pu before, '+fx(vb.v_peak[k],3)+' highest after, '+fx(vb.v_end[k],3)+' at the end'+(vb.rocof?'; local RoCoF '+fx(vb.rocof[k],3)+' Hz/s':'')+'.';
+    if(k>=0&&(MAPMODE==='volts'||!u)) t+=' '+fr.event.label+': voltage '+fx(vb.v_pre[k],3)+' pu before, '+fx(vb.v_peak[k],3)+' highest after, '+fx(vb.v_end[k],3)+' at the end'+(vb.above_s?', '+fx(vb.above_s[k],2)+' s above '+fx(C.v_peak_watch_pu,2)+' pu':'')+(vb.rocof?'; local RoCoF '+fx(vb.rocof[k],3)+' Hz/s':'')+'.';
     sc.forEach(function(x){t+=' Event bus of the '+(x.kind==='gen_loss'?'generation-loss':'load-trip')+' scan: select to open it.';});
     var m0=D.settings.model;
     if((m0.ffr_mw>0||m0.ffr_charge_mw>0)&&m0.ffr_bus===b) t+=' FFR battery here.';
