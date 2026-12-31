@@ -67,9 +67,9 @@ def render_svg() -> str:
         else:
             shape = f"<circle cx='{x:.1f}' cy='{y:.1f}' r='7' class='node' style='{delay}'/>"
             kind = "bus"
-        # sym: the unit's trip result symbol (✓ ! ✕) in the "if this unit trips" map mode
-        sym = (f"<text x='{x + 14:.1f}' y='{y + 22:.1f}' class='sym'></text>"
-               if b in gen_buses else "")
+        # sym: the result symbol (✓ ! ✕) in the "if each unit trips" and "bus voltage" modes
+        # (moved in from the right edge, so that a value next to it is not cut off)
+        sym = f"<text x='{min(x + 14, W - 56):.1f}' y='{y + (22 if x + 14 <= W - 56 else 26):.1f}' class='sym'></text>"
         out.append(f"<g class='bus{' unit' if b in gen_buses else ''}' data-bus='{b}' "
                    f"data-x='{x:.1f}' data-y='{y:.1f}' tabindex='0' role='button'>"
                    f"<circle cx='{x:.1f}' cy='{y:.1f}' r='16' class='hit'/>"

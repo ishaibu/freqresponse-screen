@@ -62,7 +62,7 @@ def build(scenario, settings: Settings):
     if model.storage_on:
         ibrs.append(dict(sn=model.storage_rating_mw, k=100.0 / model.storage_droop_pct,
                          tau=(1 + DROOP_KPG) / DROOP_KIG, up=model.storage_mw,
-                         dn=model.storage_cmw, db=model.storage_deadband_hz / f0))
+                         dn=model.storage_cmw, db=model.storage_deadband_hz / f0, battery=True))
     ek = sum(u["h"] * u["sn"] for u in units)
     ffr = None
     common = dict(delay=model.ffr_delay_s, ramp=model.ffr_ramp_s)
@@ -109,9 +109,11 @@ def _simulate(params, dp_mw, t_end, t_trigger):
     nu, ni = len(units), len(ibrs)
     two_h = 2.0 * ek / BASE_MVA                       # pu*s on the system base
     dp = dp_mw / BASE_MVA
+    t_off = params.get("t_battery_off")               # battery out of energy, s after the event
 
     def rhs(_t, x):
         dw = x[0]
+        off = t_off is not None and _t >= t_off
         dx = np.zeros_like(x)
         pm = 0.0
         for j, u in enumerate(units):
@@ -128,9 +130,11 @@ def _simulate(params, dp_mw, t_end, t_trigger):
             p = x[1 + 2 * nu + k]
             tgt = -b["k"] * _deadband(dw, b["db"]) * b["sn"]
             tgt = min(max(tgt, -b["dn"]), b["up"])
+            if off and b.get("battery"):               # out of energy: no more output
+                p, tgt = 0.0, 0.0
             dx[1 + 2 * nu + k] = (tgt - p) / b["tau"]
             pm += p / BASE_MVA
-        pm += _ffr_mw(params.get("ffr") or {}, t_trigger, _t) / BASE_MVA if t_trigger is not None else 0.0
+        pm += _ffr_mw(params.get("ffr") or {}, t_trigger, _t) / BASE_MVA if t_trigger is not None and not off else 0.0
         dx[0] = (pm - dp - params.get("damp", 0.0) / BASE_MVA * dw) / two_h
         return dx
 

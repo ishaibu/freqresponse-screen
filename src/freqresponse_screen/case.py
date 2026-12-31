@@ -263,7 +263,7 @@ def max_load_trip_mw(sheets) -> float:
 
     The large load is supplied by generator 39 (the slack) in the pre-event
     power flow; its governor must stay below its valve limit (VMAX, per unit of
-    its rating) with 2 % margin. About 610 MW for the shipped case."""
+    its rating) with 2 % margin. About 660 MW for the shipped case."""
     slack_mw = float(sheets["Slack"]["p0"].iloc[0]) * BASE_MVA
     g = unit_row(sheets, SLACK_BUS)
     gov = sheets["TGOV1N"] if "TGOV1N" in sheets else sheets["TGOV1NDB"]
@@ -341,6 +341,7 @@ def apply_load_damping(sheets, damping: float, toggles) -> float:
 
 
 FFR_STEPS = 5
+FFR_PREFIX = "FFR_"
 
 
 def ffr_toggles(sheets, model: ModelSettings, t_trigger: float, charge: bool = False) -> list:
@@ -354,7 +355,7 @@ def ffr_toggles(sheets, model: ModelSettings, t_trigger: float, charge: bool = F
     mw = float(model.ffr_charge_mw) if charge else -float(model.ffr_mw)
     rows, toggles = [], []
     for k in range(FFR_STEPS):
-        idx = f"FFR_{k + 1}"
+        idx = f"{FFR_PREFIX}{k + 1}"
         rows.append({"idx": idx, "u": 0, "name": idx, "bus": int(model.ffr_bus), "Vn": vn,
                      "p0": mw / FFR_STEPS / BASE_MVA, "q0": 0.0})
         t = t_trigger + model.ffr_delay_s + model.ffr_ramp_s * (k + 1) / FFR_STEPS
@@ -455,13 +456,26 @@ def load_config(model: ModelSettings) -> list[str]:
     return ["PQ.p2p=0", "PQ.p2i=0", "PQ.p2z=1", "PQ.q2q=0", "PQ.q2i=0", "PQ.q2z=1"]
 
 
+def snap_time(t: float, times, tol: float = 0.002) -> float:
+    """`t`, or the nearest of `times` when closer than `tol` seconds.
+
+    ANDES can miss a switching action that comes within about 0.1 ms of another one,
+    while actions at exactly the same time all work."""
+    near = min(times, key=lambda x: abs(x - t), default=t)
+    return float(near) if abs(near - t) < tol else t
+
+
 def prepare_tables(scenario: Scenario, model: ModelSettings, f0: float = 60.0,
-                   ffr_trigger_time: float | None = None):
+                   ffr_trigger_time: float | None = None,
+                   battery_empty_time: float | None = None):
     """All table edits for a scenario. Returns (sheets, info).
 
     ffr_trigger_time: when the FFR trigger frequency is crossed (from a first
     run without FFR); None = no FFR in this run. Under-frequency events
-    discharge the FFR battery; over-frequency events charge it."""
+    discharge the FFR battery; over-frequency events charge it.
+
+    battery_empty_time: when the battery has no energy (or room) left; every
+    battery device in service is switched off then. None = never in the run."""
     sheets = read_case()
     info = {"removed_events": remove_events(sheets)}
     info["h39_s"] = set_h39(sheets, model.h39_mode)
@@ -488,6 +502,16 @@ def prepare_tables(scenario: Scenario, model: ModelSettings, f0: float = 60.0,
         info["toggles"] += ffr_toggles(sheets, model, ffr_trigger_time,
                                        charge=not scenario.event.under_frequency)
     info["ffr_trigger_time"] = ffr_trigger_time
+    info["battery_empty_time"] = battery_empty_time
+    if battery_empty_time is not None:
+        te = snap_time(float(battery_empty_time), [t for _, _, t in info["toggles"]])
+        info["toggles"] = [x for x in info["toggles"]
+                           if not (str(x[1]).startswith(FFR_PREFIX) and x[2] >= te)]
+        info["toggles"] += [(m, d, te) for m, d, _ in info["toggles"]
+                            if str(d).startswith(FFR_PREFIX)]
+        if model.storage_on:
+            info["toggles"] += [("REPCA1", f"REP_{STORAGE_TAG}", te), ("REECA1", f"REE_{STORAGE_TAG}", te),
+                                ("REGCA1", f"REG_{STORAGE_TAG}", te)]
     return sheets, info
 
 

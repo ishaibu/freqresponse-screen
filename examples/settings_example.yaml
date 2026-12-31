@@ -8,6 +8,10 @@ criteria:
   rocof_watch_hz_s: 0.5
   rocof_flag_hz_s: 1.0
   rocof_window_s: 0.5
+  v_peak_watch_pu: 1.10        # highest bus voltage after the event
+  v_peak_flag_pu: 1.20
+  v_end_watch_pu: 1.05         # highest at the end of the run (buses that rose > 0.01 pu)
+  v_end_flag_pu: 1.10
 model:
   h39_mode: standalone         # or as_published
   load_model: constant_current # or constant_impedance
@@ -31,3 +35,6 @@ model:
   storage_bus: 16
   storage_droop_pct: 5.0
   storage_deadband_hz: 0.036
+  battery_mwh: 0.0             # energy shared by FFR and storage, MWh (0 = check off)
+  battery_soc_pct: 50.0        # state of charge at the event
+  battery_hold_min: 15.0       # time to hold the end-of-run power, minutes (generic)

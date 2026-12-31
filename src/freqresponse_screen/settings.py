@@ -38,6 +38,14 @@ class Criteria:
     rocof_watch_hz_s: float = 0.5
     rocof_flag_hz_s: float = 1.0
     rocof_window_s: float = 0.5
+    #: High-voltage bands, per unit (pu), at the network buses. Peak: the highest
+    #: voltage after the event. End: the highest voltage at the end of the run,
+    #: counted only at buses that rose by more than `metrics.V_RISE_PU` (some
+    #: buses of this case already sit above 1.05 pu before any event).
+    v_peak_watch_pu: float = 1.10
+    v_peak_flag_pu: float = 1.20
+    v_end_watch_pu: float = 1.05
+    v_end_flag_pu: float = 1.10
 
     def validate(self) -> None:
         f0 = self.f_nominal_hz
@@ -49,6 +57,10 @@ class Criteria:
             raise ValueError("need 0 < RoCoF watch <= RoCoF flag")
         if not (0.02 <= self.rocof_window_s <= 2.0):
             raise ValueError("RoCoF window must be between 0.02 s and 2 s")
+        if not (1.0 <= self.v_peak_watch_pu <= self.v_peak_flag_pu <= 2.0):
+            raise ValueError("need 1.0 <= peak-voltage watch <= peak-voltage flag <= 2.0 pu")
+        if not (1.0 <= self.v_end_watch_pu <= self.v_end_flag_pu <= 2.0):
+            raise ValueError("need 1.0 <= end-voltage watch <= end-voltage flag <= 2.0 pu")
 
 
 @dataclass
@@ -99,6 +111,13 @@ class ModelSettings:
     storage_bus: int = 16
     storage_droop_pct: float = 5.0
     storage_deadband_hz: float = 0.036
+    #: Battery energy check (off at 0 MWh). One energy store shared by the FFR
+    #: battery and the storage plant: usable capacity, state of charge at the
+    #: event, and how long the battery should be able to hold its end-of-run
+    #: power (15 minutes is a generic screening assumption). Losses are ignored.
+    battery_mwh: float = 0.0
+    battery_soc_pct: float = 50.0
+    battery_hold_min: float = 15.0
     #: Simulated time (s) and the time the event is applied (s).
     t_end_s: float = 20.0
     t_event_s: float = 1.0
@@ -109,6 +128,15 @@ class ModelSettings:
     def storage_cmw(self) -> float:
         """Storage charge limit, MW (resolves the 'same as discharge' default)."""
         return self.storage_mw if self.storage_charge_mw < 0 else self.storage_charge_mw
+
+    @property
+    def battery_on(self) -> bool:
+        return self.ffr_mw > 0 or self.ffr_charge_mw > 0 or self.storage_on
+
+    def battery_available_mwh(self, charging: bool) -> float:
+        """Energy the battery can absorb (charging) or deliver (discharging)."""
+        soc = self.battery_soc_pct / 100.0
+        return self.battery_mwh * ((1.0 - soc) if charging else soc)
 
     @property
     def storage_on(self) -> bool:
@@ -157,6 +185,14 @@ class ModelSettings:
             raise ValueError("storage deadband must be between 0 and 0.5 Hz")
         if self.storage_on and self.storage_rating_mw <= 0:
             raise ValueError("storage needs a discharge or charge limit above 0 MW")
+        if not (0 <= self.battery_mwh <= 100000):
+            raise ValueError("battery energy must be between 0 and 100,000 MWh")
+        if not (0 <= self.battery_soc_pct <= 100):
+            raise ValueError("battery state of charge must be between 0 % and 100 %")
+        if not (0 < self.battery_hold_min <= 1440):
+            raise ValueError("battery hold time must be above 0 and at most 1,440 minutes")
+        if self.battery_mwh > 0 and not self.battery_on:
+            raise ValueError("battery energy is set but no battery is on: set an FFR or storage size")
         if not (self.t_event_s > 0 and self.t_end_s >= self.t_event_s + 5):
             raise ValueError("need event time > 0 and at least 5 s simulated after the event")
 

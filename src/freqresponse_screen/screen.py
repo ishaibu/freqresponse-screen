@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import copy
 import functools
 import multiprocessing as mp
 import os
@@ -14,7 +15,7 @@ import numpy as np
 
 from . import __version__, sfr
 from .case import BASE_MVA, max_load_trip_mw, read_case, unit_dispatch_mw
-from .metrics import evaluate
+from .metrics import battery_summary, bus_rocof, evaluate
 from .scenario import (DEFAULT_IBR_ORDER, DEFAULT_LOAD_TRIP_BUS, DEFAULT_LOSS_BUS, UNIT_BUSES,
                        Event, Scenario, ibr_units_for_step)
 from .settings import Settings
@@ -54,15 +55,38 @@ def _trace(res, t_event):
     grid = np.arange(0.0, res.t[-1] + 1e-9, TRACE_DT)
     f = np.interp(grid, res.t, res.f_hz)
     v = np.interp(grid, res.t, res.v_min_pu) if res.v_min_pu is not None else None
+    # highest bus voltage: the largest value inside each 0.05 s step, so that a
+    # short peak right after the event is not missed between samples
+    vx = None
+    if res.v_bus_pu is not None:
+        hi = res.v_bus_pu.max(axis=1)
+        vx = np.interp(grid, res.t, hi)
+        k = np.clip(np.searchsorted(grid, res.t - 1e-9), 0, grid.size - 1)
+        np.maximum.at(vx, k[res.t >= t_event], hi[res.t >= t_event])
     return {"t": [round(x - t_event, 3) for x in grid], "f": [round(x, 4) for x in f],
-            "v": None if v is None else [round(x, 4) for x in v]}
+            "v": None if v is None else [round(x, 4) for x in v],
+            "vx": None if vx is None else [round(float(x), 4) for x in vx]}
+
+
+def _buses(res, settings) -> dict | None:
+    """Per-bus values for the network map: pre-event, highest and end voltage, RoCoF."""
+    if not res.ok or res.v_bus_pu is None:
+        return None
+    t_ev = settings.model.t_event_s
+    post = res.t >= t_ev
+    rb = bus_rocof(res.t, res.f_bus_hz, t_ev, settings.criteria.rocof_window_s)
+    def r3(a):
+        return [round(float(x), 3) for x in a]
+    return {"bus": [int(b) for b in res.bus_ids], "v_pre": r3(res.v_bus_pu[0]),
+            "v_peak": r3(res.v_bus_pu[post].max(axis=0)), "v_end": r3(res.v_bus_pu[-1]),
+            "rocof": None if rb is None else r3(rb)}
 
 
 def run_record(scenario: Scenario, settings: Settings, with_sfr: bool = False,
                trace: bool = True) -> dict:
     res = run(scenario, settings)
     t_ev = settings.model.t_event_s
-    m = evaluate(res, settings.criteria, t_ev)
+    m = evaluate(res, settings.criteria, t_ev, settings.model)
     ev = scenario.event
     rec = {"event": {"kind": ev.kind, "bus": ev.bus, "mw": round(res.info.get("event_mw", ev.mw), 1),
                      "label": ev.label(), "under": ev.under_frequency},
@@ -86,10 +110,16 @@ def run_record(scenario: Scenario, settings: Settings, with_sfr: bool = False,
         k = int(np.argmax(np.abs(p)))
         rec["storage"] = {"peak_mw": round(float(p[k]), 1), "end_mw": round(float(p[-1]), 1),
                           "discharge_limit_mw": mod.storage_mw, "charge_limit_mw": mod.storage_cmw}
+    if res.ok:
+        b = battery_summary(res, mod)
+        if b:
+            rec["battery"] = b
+        rec["buses"] = _buses(res, settings)
     if trace:
         rec["trace"] = _trace(res, t_ev)
     if with_sfr and res.ok:
         params = sfr.build(scenario, settings)
+        params["t_battery_off"] = res.info.get("battery_empty_s")
         ts, fs = sfr.simulate(params, res.dp_step_mw, settings.model.t_end_s - t_ev)
         k = int(np.argmin(fs) if ev.under_frequency else np.argmax(fs))
         grid = np.arange(0.0, ts[-1] + 1e-9, TRACE_DT)
@@ -106,7 +136,11 @@ def _worker(args):
 
 
 def run_many(scenarios, settings: Settings, jobs: int = 1, with_sfr=False, progress=None):
-    tasks = [(s, settings.to_dict(), with_sfr) for s in scenarios]
+    return run_tasks([(s, settings.to_dict(), with_sfr) for s in scenarios], jobs, progress)
+
+
+def run_tasks(tasks, jobs: int = 1, progress=None):
+    """Run (scenario, settings dict, with_sfr) tasks, in order."""
     out = []
     if jobs <= 1:
         for i, t in enumerate(tasks):
@@ -134,12 +168,49 @@ def scan_scenarios(kind, bus, sizes, order=DEFAULT_IBR_ORDER):
             for k in range(len(order) + 1) for mw in sizes]
 
 
+#: Support options of the compare view, in display order.
+COMPARE_OPTIONS = ("none", "ibr_droop", "ffr", "storage", "ffr_storage")
+#: Battery size used in the comparison when the settings have none, MW.
+COMPARE_MW = 200.0
+
+
+def compare_settings(settings: Settings, option: str) -> tuple[Settings, str]:
+    """`settings` with only the given support option on, and its label. Sizes, droop
+    and triggers come from the settings; a battery that is off gets COMPARE_MW both ways."""
+    if option not in COMPARE_OPTIONS:
+        raise ValueError(f"compare option must be one of {COMPARE_OPTIONS}")
+    s = copy.deepcopy(settings)
+    m, u = s.model, settings.model
+    ffr = (u.ffr_mw, u.ffr_charge_mw) if u.ffr_mw > 0 or u.ffr_charge_mw > 0 else (COMPARE_MW, COMPARE_MW)
+    sto = (u.storage_mw, u.storage_cmw) if u.storage_on else (COMPARE_MW, COMPARE_MW)
+    m.ibr_support = "droop" if option == "ibr_droop" else "none"
+    m.ffr_mw, m.ffr_charge_mw = ffr if option in ("ffr", "ffr_storage") else (0.0, 0.0)
+    m.storage_mw, m.storage_charge_mw = sto if option in ("storage", "ffr_storage") else (0.0, -1.0)
+    if not m.battery_on:
+        m.battery_mwh = 0.0
+
+    def size(pair):
+        return f"{pair[0]:,.0f} MW" if pair[0] == pair[1] else f"{pair[0]:,.0f}/{pair[1]:,.0f} MW"
+    label = {"none": "No support", "ibr_droop": f"IBR droop {u.ibr_droop_pct:g} %",
+             "ffr": f"{size(ffr)} FFR", "storage": f"{size(sto)} storage droop",
+             "ffr_storage": f"{size(ffr)} FFR + {size(sto)} storage droop"}[option]
+    return s.validate(), label
+
+
+def default_compare(main_step: int) -> tuple:
+    """IBR droop is left out when no unit is replaced (there is no IBR to respond)."""
+    return ("none", "ibr_droop", "ffr", "ffr_storage") if main_step else ("none", "ffr", "storage", "ffr_storage")
+
+
 def screen(settings: Settings | None = None, *, main_event: Event | None = None,
            main_step: int = 0, order=DEFAULT_IBR_ORDER, scans: bool = True,
            loss_bus=DEFAULT_LOSS_BUS, loss_sizes=LOSS_SIZES,
            trip_bus=DEFAULT_LOAD_TRIP_BUS, trip_sizes=LOAD_TRIP_SIZES,
-           jobs: int = 1, progress=None) -> dict:
-    """Full screening. Returns a JSON-ready dict for reports and dashboards."""
+           compare=None, jobs: int = 1, progress=None) -> dict:
+    """Full screening. Returns a JSON-ready dict for reports and dashboards.
+
+    compare: 2 to 4 of COMPARE_OPTIONS for the main event; None = the default
+    four; an empty tuple = no comparison."""
     settings = (settings or Settings()).validate()
     order = tuple(int(b) for b in order)
     if sorted(order) != sorted(UNIT_BUSES):
@@ -150,14 +221,21 @@ def screen(settings: Settings | None = None, *, main_event: Event | None = None,
     if any(mw > cap for mw in trip_sizes):
         raise ValueError(f"load-trip scan sizes must not exceed about {cap:,.0f} MW in this case")
 
+    compare = default_compare(main_step) if compare is None else tuple(dict.fromkeys(compare))
+    if compare and not 2 <= len(compare) <= 4:
+        raise ValueError("compare needs 2 to 4 different support options")
+    options = [(c, *compare_settings(settings, c)) for c in compare]
+
     main = run_record(Scenario(main_event, main_units), settings, with_sfr=True)
     trips = [Scenario(Event("gen_trip", b), main_units) for b in UNIT_BUSES]
     scen = list(trips)
     if scans:
         scen += scan_scenarios("gen_loss", loss_bus, loss_sizes, order)
         scen += scan_scenarios("load_trip", trip_bus, trip_sizes, order)
-    recs = run_many(scen, settings, jobs=jobs, progress=progress)
-    unit_trips, rest = recs[:len(trips)], recs[len(trips):]
+    tasks = [(s, settings.to_dict(), False) for s in scen]
+    tasks += [(Scenario(main_event, main_units), s.to_dict(), False) for _, s, _ in options]
+    recs = run_tasks(tasks, jobs=jobs, progress=progress)
+    unit_trips, rest, comp = recs[:len(trips)], recs[len(trips):len(scen)], recs[len(scen):]
     nl = len(loss_sizes) * (len(order) + 1)
     gen = base_generation()
     return {
@@ -172,6 +250,8 @@ def screen(settings: Settings | None = None, *, main_event: Event | None = None,
         "dispatch_mw": {str(b): round(v, 1) for b, v in gen.items()},
         "main": main, "main_step": main_step,
         "unit_trips": unit_trips,
+        "compare": [{"option": c, "label": lab, "record": r}
+                    for (c, _, lab), r in zip(options, comp)],
         "scans": [] if not scans else [
             {"kind": "gen_loss", "bus": loss_bus, "sizes": list(loss_sizes), "cells": rest[:nl]},
             {"kind": "load_trip", "bus": trip_bus, "sizes": list(trip_sizes), "cells": rest[nl:]},

@@ -121,8 +121,8 @@ def test_dashboard_v03_interactive_parts(results):
     assert sorted(map(int, extra["units"])) == list(range(30, 40))
     assert all(u["mva"] > 0 and u["h"] > 0 for u in extra["units"].values())
     assert extra["defaults"]["model"]["ffr_over_trigger_hz"] == 60.2
-    # map: clickable buses, a result-symbol slot for each of the 10 units, map modes
-    assert html.count("class='sym'") == 10
+    # map: clickable buses, a result-symbol slot at every bus, map modes
+    assert html.count("class='sym'") == 39
     assert "data-mode='trips'" in html and "id='map-info'" in html
     # play button, command builder
     assert "Play event" in html and "id='cmdb'" in html and "id='cmd-copy'" in html

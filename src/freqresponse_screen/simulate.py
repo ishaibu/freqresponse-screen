@@ -22,8 +22,11 @@ from dataclasses import dataclass, field
 import andes
 import numpy as np
 
+from .busfreq import divider
 from .case import (
     BASE_MVA,
+    FFR_PREFIX,
+    FFR_STEPS,
     STORAGE_BUS_OFFSET,
     STORAGE_TAG,
     build_system,
@@ -51,6 +54,10 @@ class RunResult:
     pe_sync_mw: np.ndarray | None = None     # total electrical power of online machines
     v_min_pu: np.ndarray | None = None       # lowest bus voltage at each instant
     v_min_bus: np.ndarray | None = None      # bus where that lowest voltage is
+    v_bus_pu: np.ndarray | None = None       # every network bus voltage (time x bus)
+    f_bus_hz: np.ndarray | None = None       # every network bus frequency (time x bus)
+    bus_ids: np.ndarray | None = None        # bus numbers of those columns
+    p_ffr_mw: np.ndarray | None = None       # FFR battery active power (+ discharge, - charge)
     p_ibr_mw: np.ndarray | None = None       # total IBR active power (storage excluded)
     p_storage_mw: np.ndarray | None = None   # storage active power (+ discharge, - charge)
     info: dict = field(default_factory=dict)
@@ -65,6 +72,34 @@ class RunResult:
     @property
     def ok(self) -> bool:
         return self.status == "completed"
+
+    @property
+    def p_battery_mw(self) -> np.ndarray | None:
+        """FFR battery plus storage plant, MW (+ discharge, - charge)."""
+        parts = [p for p in (self.p_ffr_mw, self.p_storage_mw) if p is not None]
+        return sum(parts) if parts else None
+
+
+def cumulative_mwh(t, p_mw) -> np.ndarray:
+    """Running energy (MWh) of a power trace: trapezoidal rule, 3,600 s per hour."""
+    t, p = np.asarray(t, float), np.asarray(p_mw, float)
+    return np.concatenate([[0.0], np.cumsum(np.diff(t) * (p[1:] + p[:-1]) / 2.0)]) / 3600.0
+
+
+def battery_empty_time(res, model) -> float | None:
+    """When the battery first has no energy (or room) left; None = not in this run."""
+    p = res.p_battery_mw
+    if model.battery_mwh <= 0 or p is None or res.t is None:
+        return None
+    e = cumulative_mwh(res.t, p)
+    out = []
+    for used, avail in ((e, model.battery_available_mwh(False)), (-e, model.battery_available_mwh(True))):
+        hit = np.nonzero(used > avail + 1e-9)[0]
+        if hit.size:
+            k = int(hit[0])
+            f = (avail - used[k - 1]) / (used[k] - used[k - 1]) if k and used[k] > used[k - 1] else 0.0
+            out.append(float(res.t[k - 1] + max(f, 0.0) * (res.t[k] - res.t[k - 1])) if k else float(res.t[0]))
+    return max(min(out), model.t_event_s) if out else None
 
 
 def _series(system, var):
@@ -86,11 +121,16 @@ def run(scenario: Scenario, settings: Settings | None = None) -> RunResult:
     (over-frequency events, the battery charges: two-way FFR), then with the
     battery switched from that time. Up to the trigger both runs are
     identical, so this equals a battery that measures the (center-of-
-    inertia) frequency and acts on it."""
+    inertia) frequency and acts on it.
+
+    With a battery energy set, a run in which the battery would use up its
+    energy (or its room to charge) is repeated with the battery switched off
+    from that moment."""
     settings = (settings or Settings()).validate()
     model = settings.model
     t0 = time.perf_counter()
     res = _run_retry(scenario, settings, None)
+    tc = None
     under = scenario.event.under_frequency
     armed = model.ffr_mw > 0 if under else model.ffr_charge_mw > 0
     if armed and res.ok:
@@ -109,14 +149,24 @@ def run(scenario: Scenario, settings: Settings | None = None) -> RunResult:
             res = res2
         else:
             res.info["ffr_triggered"] = False
+    te = battery_empty_time(res, model) if res.ok else None
+    if te is not None:
+        keep = {k: v for k, v in res.info.items() if k in ("ffr_triggered", "ffr_trigger_time_s")}
+        res = _run_retry(scenario, settings, tc, te)
+        res.info.update(keep)
+        res.info["battery_empty_s"] = te - model.t_event_s
+        # (its output fades within about 0.4 s, through the lag of its controls)
+        if res.ok and np.any(np.abs(res.p_battery_mw[res.t > te + 1.0]) > 0.5):
+            res.status = "not_converged"                 # never report a battery that kept running
+            res.message = "the battery could not be switched off when it ran out of energy"
     res.runtime_s = time.perf_counter() - t0
     return res
 
 
-def _run_retry(scenario, settings, ffr_time):
+def _run_retry(scenario, settings, ffr_time, empty_time=None):
     tried = []
     for step in (settings.model.step_s,) + RETRY_STEPS_S:
-        res = _run_once(scenario, settings, step, ffr_time)
+        res = _run_once(scenario, settings, step, ffr_time, empty_time)
         tried.append(step)
         if res.status not in ("sim_fail",):
             break
@@ -126,10 +176,24 @@ def _run_retry(scenario, settings, ffr_time):
     return res
 
 
+def _ffr_power(t, v, toggles, model, under) -> np.ndarray:
+    """FFR battery power (MW, + discharge): the steps in service, scaled with the
+    bus voltage like the load model they use (constant current: V / V0)."""
+    steps = np.zeros_like(t)
+    state = {}
+    for _, dev, tt in sorted((x for x in toggles if str(x[1]).startswith(FFR_PREFIX)), key=lambda x: x[2]):
+        state[dev] = not state.get(dev, False)
+        steps += np.where(t > tt + 1e-9, 1.0 if state[dev] else -1.0, 0.0)
+    ratio = v / v[0]
+    if model.load_model == "constant_impedance":
+        ratio = ratio ** 2
+    return (model.ffr_mw if under else -model.ffr_charge_mw) * steps / FFR_STEPS * ratio
+
+
 def _run_once(scenario: Scenario, settings: Settings, step_s: float,
-              ffr_time: float | None = None) -> RunResult:
+              ffr_time: float | None = None, empty_time: float | None = None) -> RunResult:
     model, f0 = settings.model, settings.criteria.f_nominal_hz
-    sheets, info = prepare_tables(scenario, model, f0, ffr_time)
+    sheets, info = prepare_tables(scenario, model, f0, ffr_time, empty_time)
     res = RunResult(scenario=scenario, status="completed", info=info)
     try:
         system = build_system(sheets, info["toggles"], model)
@@ -178,6 +242,13 @@ def _run_once(scenario: Scenario, settings: Settings, step_s: float,
     k = v.argmin(axis=1)
     res.v_min_pu = v[np.arange(v.shape[0]), k]
     res.v_min_bus = bus_ids[k]
+    res.v_bus_pu, res.bus_ids = v, bus_ids.astype(int)
+    if online.any():
+        dmat = divider(sheets, [int(b) for b, on in zip(g.bus.v, online) if on], res.bus_ids)
+        res.f_bus_hz = f0 * (1.0 + (omega[:, online] - 1.0) @ dmat.T)
+    if ffr_time is not None:
+        res.p_ffr_mw = _ffr_power(t, v[:, list(res.bus_ids).index(int(model.ffr_bus))], info["toggles"],
+                                  model, scenario.event.under_frequency)
     res.pe_sync_mw = (pe * online).sum(axis=1)
     res.machines_online = [int(b) for b, on in zip(g.bus.v, online) if on]
     res.ek_mws = float((m_sys * online).sum() / 2.0 * BASE_MVA)

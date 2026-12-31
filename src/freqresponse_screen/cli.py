@@ -37,6 +37,10 @@ def _settings(args):
                             ("storage_mw", "storage_mw", m), ("storage_charge_mw", "storage_charge_mw", m),
                             ("storage_bus", "storage_bus", m), ("storage_droop", "storage_droop_pct", m),
                             ("storage_deadband", "storage_deadband_hz", m),
+                            ("battery_mwh", "battery_mwh", m), ("battery_soc", "battery_soc_pct", m),
+                            ("battery_hold", "battery_hold_min", m),
+                            ("v_peak_watch", "v_peak_watch_pu", c), ("v_peak_flag", "v_peak_flag_pu", c),
+                            ("v_end_watch", "v_end_watch_pu", c), ("v_end_flag", "v_end_flag_pu", c),
                             ("overfreq", "overfreq_limit_hz", c)):
         val = getattr(args, name, None)
         if val is not None:
@@ -48,13 +52,37 @@ def _r(x):
     return round(x, 4) if isinstance(x, float) else x
 
 
+#: Columns added in 0.4.0, after the 0.3.0 ones: (name, value from a record).
+EXTRA_COLS = (
+    ("frequency_result", lambda r: r["metrics"].get("freq_status")),
+    ("voltage_result", lambda r: r["metrics"].get("voltage_status")),
+    ("v_peak_pu", lambda r: r["metrics"].get("v_peak_pu")),
+    ("v_peak_bus", lambda r: r["metrics"].get("v_peak_bus")),
+    ("v_peak_time_s", lambda r: r["metrics"].get("t_v_peak_s")),
+    ("v_peak_rise_pu", lambda r: r["metrics"].get("v_peak_rise_pu")),
+    ("v_above_watch_s", lambda r: r["metrics"].get("v_above_watch_s")),
+    ("v_end_max_pu", lambda r: r["metrics"].get("v_end_max_pu")),
+    ("v_end_max_bus", lambda r: r["metrics"].get("v_end_max_bus")),
+    ("v_end_rise_pu", lambda r: r["metrics"].get("v_end_rise_pu")),
+    ("local_rocof_hz_s", lambda r: r["metrics"].get("rocof_local_hz_s")),
+    ("local_rocof_bus", lambda r: r["metrics"].get("rocof_local_bus")),
+    ("battery_result", lambda r: r["metrics"].get("battery_status")),
+    ("battery_peak_mw", lambda r: (r.get("battery") or {}).get("peak_mw")),
+    ("battery_end_mw", lambda r: (r.get("battery") or {}).get("end_mw")),
+    ("battery_energy_run_mwh", lambda r: (r.get("battery") or {}).get("energy_run_mwh")),
+    ("battery_can_hold_min", lambda r: (r.get("battery") or {}).get("can_hold_min")),
+)
+
+
 def _write_csv(results, path):
     head = ["record", "event", "event_bus", "event_mw", "ibr_step", "ibr_share_pct", "ibr_units",
             "result", "nadir_or_zenith_hz", "time_to_extreme_s", "rocof_hz_s", "settling_hz",
             "settled", "margin_hz", "ek_mws", "power_step_mw", "sim_status", "notes"]
+    head += [name for name, _ in EXTRA_COLS]
     recs = [("main", results["main"])] + [("unit_trip", r) for r in results["unit_trips"]]
     for sc in results["scans"]:
         recs += [(f"scan_{sc['kind']}", r) for r in sc["cells"]]
+    recs += [(f"compare_{c['option']}", c["record"]) for c in results.get("compare") or []]
     with open(path, "w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)
         w.writerow([f"Screening only - FreqResponse-Screen v{__version__}. Generic thresholds; see report."])
@@ -65,7 +93,7 @@ def _write_csv(results, path):
                         r["ibr_share_pct"], " ".join(map(str, r["ibr_units"])), m["status"],
                         m["extreme_hz"], m["t_extreme_s"], m["rocof_hz_s"], m["settle_hz"],
                         m["settled"], m["margin_hz"], r["ek_mws"], r["dp_step_mw"],
-                        r["status_sim"], " | ".join(m["reasons"])]])
+                        r["status_sim"], " | ".join(m["reasons"])] + [get(r) for _, get in EXTRA_COLS]])
 
 
 def cmd_run(args) -> int:
@@ -91,6 +119,7 @@ def cmd_run(args) -> int:
         print(f"FreqResponse-Screen v{__version__}: {event.label()}, IBR step {args.ibr_step}",
               file=sys.stderr)
     results = screen(settings, main_event=event, main_step=args.ibr_step, order=order,
+                     compare=() if args.no_compare else (tuple(args.compare) if args.compare else None),
                      scans=not args.no_scan, jobs=args.jobs, progress=progress,
                      loss_sizes=tuple(args.loss_sizes) if args.loss_sizes else LOSS_SIZES,
                      trip_sizes=tuple(args.trip_sizes) if args.trip_sizes else LOAD_TRIP_SIZES)
@@ -111,6 +140,9 @@ def cmd_run(args) -> int:
         print(f"{results['main']['event']['label']}: {m['status'].upper()} "
               f"(extreme {m['extreme_hz']:.3f} Hz, RoCoF {m['rocof_hz_s']:.3f} Hz/s, "
               f"margin {m['margin_hz']:+.3f} Hz)")
+        print(f"  frequency {m['freq_status'].upper()}; voltage {m['voltage_status'].upper()} "
+              f"(highest {m['v_peak_pu']:.3f} pu at bus {m['v_peak_bus']})"
+              + (f"; battery hold time {m['battery_status'].upper()}" if m["battery_status"] else ""))
     print(f"Dashboard written to {os.path.abspath(out)}")
     return 0
 
@@ -180,6 +212,20 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--storage-bus", type=int, help="storage bus (default 16)")
     r.add_argument("--storage-droop", type=float, help="storage droop, %% (default 5)")
     r.add_argument("--storage-deadband", type=float, help="storage deadband, Hz (default 0.036)")
+    r.add_argument("--battery-mwh", type=float,
+                   help="battery energy, MWh, shared by FFR and storage; turns on the energy and hold-time "
+                        "check (default 0 = off)")
+    r.add_argument("--battery-soc", type=float, help="battery state of charge at the event, %% (default 50)")
+    r.add_argument("--battery-hold", type=float,
+                   help="time the battery should hold its end-of-run power, minutes (default 15, generic)")
+    r.add_argument("--compare", nargs="+", choices=("none", "ibr_droop", "ffr", "storage", "ffr_storage"),
+                   metavar="OPTION", help="support options compared for the main event, 2 to 4 of: none, "
+                   "ibr_droop, ffr, storage, ffr_storage (default: four of them)")
+    r.add_argument("--no-compare", action="store_true", help="skip the comparison of support options")
+    r.add_argument("--v-peak-watch", type=float, help="peak bus voltage, watch, pu (default 1.10)")
+    r.add_argument("--v-peak-flag", type=float, help="peak bus voltage, flag, pu (default 1.20)")
+    r.add_argument("--v-end-watch", type=float, help="bus voltage at the end of the run, watch, pu (default 1.05)")
+    r.add_argument("--v-end-flag", type=float, help="bus voltage at the end of the run, flag, pu (default 1.10)")
     r.add_argument("--ufls", type=float, help="first UFLS step, Hz (default 59.5)")
     r.add_argument("--overfreq", type=float, help="over-frequency limit, Hz (default 60.5)")
     r.add_argument("--t-end", type=float, help="simulated time, s (default 20)")

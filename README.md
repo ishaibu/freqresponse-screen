@@ -9,7 +9,7 @@
 [![Software DOI](https://img.shields.io/badge/software%20DOI-10.5281%2Fzenodo.24898826-blue)](https://doi.org/10.5281/zenodo.24898826)
 [![Dataset DOI](https://img.shields.io/badge/dataset%20DOI-10.5281%2Fzenodo.25109331-blue)](https://doi.org/10.5281/zenodo.25109331)
 
-[![FreqResponse-Screen dashboard: a generation-loss heat map of event size against IBR share, and how the nadir and RoCoF change as IBRs replace synchronous units. Click to open the live demo.](https://raw.githubusercontent.com/ishaibu/freqresponse-screen/main/docs/images/dashboard-demo.gif)](https://ishaibu.github.io/freqresponse-screen/demo/)
+[![FreqResponse-Screen dashboard: a 600 MW load trip on the IEEE 39-bus case, the buses with high voltage on the network map, and the frequency under four support options. Click to open the live demo.](https://raw.githubusercontent.com/ishaibu/freqresponse-screen/main/docs/images/dashboard-demo.gif)](https://ishaibu.github.io/freqresponse-screen/demo/)
 
 **How much frequency margin is left as inverter-based resources replace synchronous generators?**
 
@@ -24,8 +24,9 @@ synchronous units and the system loses inertia and governor response.
 
 Use it to find the events and IBR shares where frequency response gets tight, to
 compare frequency support options (IBR droop, a two-way fast frequency response
-battery, battery storage in droop mode, governor headroom, load damping), and to teach or learn how inertia, governors and
-droop shape a frequency event. Results open in an interactive dashboard: play an event
+battery, battery storage in droop mode, governor headroom, load damping), to see whether
+a load trip also pushes bus voltages too high, to check how long a battery can hold its
+response, and to teach or learn how inertia, governors and droop shape a frequency event. Results open in an interactive dashboard: play an event
 over time, select any unit on the network map to see what happens if it trips, and
 build the command for your next run.
 
@@ -40,6 +41,9 @@ For each event it reports:
 | RoCoF (rate of change of frequency) | The largest average rate over any 0.5 s window after the event |
 | Settling frequency | Mean frequency over the last 2 s of the run |
 | Margin | Nadir minus the first UFLS step (under-frequency), or the over-frequency limit minus the zenith |
+| Highest bus voltage | The peak after the event (bus, time, rise from its pre-event value) and the highest at the end of the run |
+| Local RoCoF | The largest RoCoF at any bus, for information |
+| Battery power and energy | When a battery is on: FFR + storage power, energy moved, energy per minute held and, optionally, how long it can hold |
 | Result | OK, watch, flag, or not solved, with the reasons |
 
 **Scope.** FreqResponse-Screen is a screening tool: it shows where a detailed
@@ -63,7 +67,7 @@ pip install freqresponse-screen
 freqresponse-screen run --jobs 2
 ```
 
-This simulates 140 scenarios (about 10 to 20 minutes on a 2-core test machine with `--jobs 2`; more jobs on more cores is faster)
+This simulates 140 scenarios, plus 4 for the comparison of support options (about 10 to 20 minutes on a 2-core test machine with `--jobs 2`; more jobs on more cores is faster)
 and writes `freqresponse_report.html`, a self-contained dashboard (no internet
 needed). Open it in any browser.
 
@@ -71,7 +75,8 @@ Each parallel job uses about 0.3 to 0.5 GB of memory. About half your processor
 count is a good starting value for `--jobs` (for example `--jobs 6` on a 16-thread
 laptop with 16 GB of memory).
 
-Faster first look, main event and unit trips only (about 1 to 2 minutes):
+Faster first look, without the two scans (about 1 to 3 minutes; add `--no-compare` to
+skip the comparison of support options too):
 
 ```bash
 freqresponse-screen run --no-scan
@@ -88,6 +93,12 @@ freqresponse-screen run --event gen_loss --mw 800 --ibr-step 5 --ffr-mw 200 --no
 
 # Two-way battery: a 500 MW data-center trip with 200 MW of FFR charging above 60.2 Hz
 freqresponse-screen run --event load_trip --mw 500 --ffr-charge-mw 200 --no-scan
+
+# The same trip, compared under three support options (Compare support view)
+freqresponse-screen run --event load_trip --mw 600 --ibr-step 7 --compare none ibr_droop ffr --no-scan
+
+# Can the battery hold its power? 200 MW / 800 MWh, 95 % charged when the load trips, 15 minutes
+freqresponse-screen run --event load_trip --mw 600 --ibr-step 7 --ffr-charge-mw 200 --battery-mwh 800 --battery-soc 95 --battery-hold 15 --no-scan
 
 # Battery storage in droop mode (200 MW both ways, 5 % droop) after a unit trip
 freqresponse-screen run --storage-mw 200 --no-scan
@@ -110,12 +121,17 @@ Run `freqresponse-screen run --help` for every option.
 ## What the dashboard shows
 
 * **Overview**: the main event's key numbers, its frequency trace with the
-  threshold and an independent low-order model check, and the network map with the
-  event location and the units replaced by IBRs.
+  threshold and an independent low-order model check, the highest and lowest bus
+  voltage, and the network map with the event location and the units replaced by IBRs.
+  The map's **Bus voltage** mode shows which buses peak at or above the watch value.
 * **Scan: generation loss** and **Scan: load trip**: heat maps of event size against
   IBR share. Each cell is one simulation; select a cell to see its trace and a trend
   chart of nadir (or zenith) and RoCoF against IBR share for that event size. A cell
   marked `sync·34` means the generator at bus 34 lost synchronism.
+  The value shown can be the margin, nadir or zenith, RoCoF, settling, highest bus
+  voltage (peak or end), local RoCoF or the overall result.
+* **Compare support**: the main event under 2 to 4 support options, as overlaid traces
+  and a table (frequency, voltage, battery power, energy and hold time).
 * **Unit trips**: every unit tripped on its own.
 * **Validation**: hand calculation and low-order model checks of the main event.
 * **Settings & assumptions**: the criteria and model settings used, the IBR share at
@@ -186,7 +202,7 @@ Grid-forming control is not modeled.
 
 ### Frequency support and headroom options
 
-All of these are off by default, so default results are the same as in versions 0.1 and 0.2.
+All of these are off by default, so default frequency results are the same as in versions 0.1 to 0.3.
 
 | Option | What it does |
 |---|---|
@@ -201,8 +217,9 @@ center-of-inertia frequency first crosses the trigger (below nominal for
 under-frequency events, above nominal for over-frequency events), then again with the
 battery switched from that time. Up to the trigger both runs are identical, so this
 equals a battery acting on the measured frequency. The battery is five equal power
-steps switched on over the ramp time; it has no state-of-charge, current or
-reactive-power limits. Why both directions: losing generation pulls frequency down,
+steps switched on over the ramp time; it has no current or reactive-power limits. The
+steps follow the load model, so with constant-current loads the power moves with the
+bus voltage: a 200 MW setting gave up to about 204 MW after the 600 MW load trip. Why both directions: losing generation pulls frequency down,
 losing a large load pushes it up, and a battery's controls have to be set for both
 before the event.
 
@@ -212,13 +229,43 @@ closed-loop droop in both directions and output limited to the discharge and cha
 limits. Its reactive power is held constant, so it adds only its active-power droop.
 ANDES 2.0.0's REECA1 model cannot charge (its lower active-current limit is fixed at
 zero), so the tool sets that limit to the negative current limit for this plant only.
-State of charge is not modeled. FFR is a pre-set step (fast, fixed size); storage
+FFR is a pre-set step (fast, fixed size); storage
 droop is proportional (it grows with the deviation): the two can be used together.
 
 Load damping is applied as an equal per-unit damping on the synchronous machines in
 service, which has the same effect on the system frequency as frequency-dependent
 load. With little governor headroom and no load damping, frequency may not stop
 falling after a large loss: that is the expected physics, not an error.
+
+### Battery energy and hold time
+
+The simulation covers 19 s after the event; a battery may have to hold its response for
+minutes. The two are checked separately. This check is off by default; `--battery-mwh`
+turns it on, for one energy store shared by the FFR battery and the storage plant.
+
+| Setting | Default |
+|---|---|
+| `--battery-mwh` | 0 (off) |
+| `--battery-soc`, state of charge at the event | 50 % |
+| `--battery-hold`, time to hold the end-of-run power | 15 minutes (a generic assumption, not a standard or market rule) |
+
+* Room to charge = capacity × (1 − state of charge). Energy to discharge = capacity ×
+  state of charge. Losses are ignored.
+* Time it can hold = room (or energy) ÷ power at the end of the run. Less than the time
+  asked for is a **watch**. The frequency result does not change, because the battery
+  does deliver its power in the first seconds.
+* If the battery fills or empties within the simulated time, it is switched off from that
+  moment and the result is a **flag**.
+* A battery that is already full (load trip) or empty (generation loss) gives no support, and
+  is a **flag**. The 600 MW load trip at 71.8 % IBR share then peaks at 60.63 Hz, about as with
+  no battery (60.64 Hz), instead of 60.44 Hz with 200 MW FFR + 200 MW storage droop.
+
+Example: a 200 MW / 800 MWh battery at 95 % has 800 × 0.05 = 40 MWh of room. Charging at
+200 MW for 15 minutes needs 200 × 15/60 = 50 MWh, so it can hold for 40 ÷ 200 × 60 = 12
+minutes: watch. It passes at 93.75 % or below.
+
+With a battery on, the report always lists its power (FFR + storage = total), the energy
+moved in the run and the energy needed per minute held.
 
 ### Loads
 
@@ -233,7 +280,12 @@ both.
 
 Frequency is the center-of-inertia (COI) frequency of the synchronous machines in
 service after the event (inertia-weighted average rotor speed). Local bus frequencies
-differ from it during the first second.
+differ from it during the first second, so the report also gives the largest local RoCoF.
+Each bus frequency is estimated from the machine speeds with the frequency divider formula
+(F. Milano and Á. Ortega, "Frequency Divider," IEEE Transactions on Power Systems, vol. 32,
+no. 2, pp. 1493–1501, 2017, [doi:10.1109/TPWRS.2016.2569563](https://doi.org/10.1109/TPWRS.2016.2569563)),
+with series reactances and each machine's transient reactance. Local RoCoF is information
+only: it does not change the result.
 
 | Metric | Definition |
 |---|---|
@@ -242,6 +294,9 @@ differ from it during the first second.
 | Initial RoCoF | Slope over the first 50 ms, compared with the swing equation (see Verification) |
 | Settling frequency | Mean over the last 2 s; marked "still moving" if it changed more than 0.01 Hz over the last 5 s |
 | Margin | Nadir minus the first UFLS step, or the over-frequency limit minus the zenith. Negative means the threshold was crossed. UFLS action itself is not simulated |
+| Highest voltage, peak | The highest voltage at any of the 39 network buses after the event, with its bus, time, rise from its pre-event value and time above the watch value |
+| Highest voltage, end | The highest voltage at the end of the run among buses that rose by more than 0.01 per unit (pu). 21 of the 39 buses of this case sit above 1.05 pu before any event, so a plain limit would mark every run |
+| Local RoCoF | The RoCoF definition above, applied to each bus frequency; the largest is reported |
 
 ### Default screening criteria
 
@@ -255,15 +310,30 @@ settings file. Every report prints the values it used.
 | Margin watch band | 0.2 Hz (a positive margin below this is "watch") |
 | RoCoF watch / flag | 0.5 / 1.0 Hz/s |
 | RoCoF window | 0.5 s |
+| Peak bus voltage watch / flag | 1.10 / 1.20 pu (`--v-peak-watch`, `--v-peak-flag`) |
+| End-of-run bus voltage watch / flag | 1.05 / 1.10 pu (`--v-end-watch`, `--v-end-flag`) |
+| Low bus voltage at the end, watch | below 0.90 pu |
+
+For context on the voltage values: NERC (North American Electric Reliability Corporation)
+Reliability Standard PRC-024-4, Attachment 2, gives minimum no-trip times for the Eastern,
+Western and ERCOT (Electric Reliability Council of Texas) interconnections of 1.00 s at
+1.10 pu and above, 0.50 s at 1.15 pu, 0.20 s at 1.175 pu and 0.00 s at 1.200 pu, at the high
+side of the generator step-up transformer. It applies to protection settings of synchronous
+generators, type 1 and 2 wind resources and synchronous condensers. This tool does not
+apply that curve, does not add up times against it, and does not show compliance with it.
 
 ### Results
 
 | Result | When |
 |---|---|
 | OK | All thresholds met |
-| Watch | Margin under the watch band, RoCoF at or above the watch value, or a bus voltage below 0.90 per unit (pu) at the end of the run |
-| Flag | Threshold crossed, RoCoF at or above the flag value, or loss of synchronism (a rotor angle more than 180 degrees from the COI angle) |
+| Watch | Margin under the watch band, RoCoF at or above the watch value, a bus voltage below 0.90 pu at the end of the run, a high bus voltage at or above a watch value, or a battery that cannot hold its power for the time asked for |
+| Flag | Threshold crossed, RoCoF at or above the flag value, a high bus voltage at or above a flag value, a battery that fills or empties during the run, or loss of synchronism (a rotor angle more than 180 degrees from the COI angle) |
 | Not solved | The simulation failed numerically after retries with finer time steps (8.3 ms and 2.1 ms) |
+
+The overall result is the worst of three: **frequency** (margin, RoCoF, low voltage at the
+end: the whole result in versions 0.1 to 0.3), **voltage** and **battery**. Each is listed
+separately in the dashboard and the CSV file, so results can be compared with earlier versions.
 
 A settings file (YAML, a plain-text format) has two sections, `criteria` and `model`; see
 [`examples/settings_example.yaml`](examples/settings_example.yaml).
@@ -316,6 +386,20 @@ independent model:
   the charge limit holds (3 MW in the test); a 1 MW battery changes nothing; and ANDES
   agrees with the low-order model on settling within 0.03 Hz.
 
+* **High bus voltage**: each band and the "rose by more than 0.01 pu" rule against made-up
+  voltage traces with known answers; the peak equals the largest value in the raw results.
+* **Local bus frequency**: every bus is a weighted average of machine speeds (weights sum
+  to 1); the current balance at bus 38 by hand; and an independent check against the rate
+  of change of the simulated voltage angles: within 20 mHz at every bus and 3 mHz on
+  average (800 MW generation loss, three units replaced).
+* **Battery energy**: 200 MW for 60 s = 3.33 MWh; hold times of 12, 15 and 120 minutes at
+  95, 93.75 and 50 % charge for the example above; the run's energy against a hand
+  calculation within 1 %; a full battery gives no power, for FFR, storage and both; setting an energy that is enough changes nothing in the
+  simulation; and a battery that fills up stops within 0.003 MWh of its room, with the run
+  identical up to that moment.
+* **Comparison of support options**: each option equals the same case run on its own.
+* **Frequency results unchanged from 0.3.0**: checked over all 700 dataset simulations.
+
 The dashboard's Validation view shows the same checks for the main event.
 
 ## Assumptions and limitations
@@ -331,16 +415,25 @@ The dashboard's Validation view shows the same checks for the main event.
 * No load frequency dependence by default (`--load-damping` adds it); no UFLS or
   over-frequency protection action.
 * IBR models are generic with illustrative parameters; no grid-forming control.
-* The FFR battery is idealized: no state-of-charge, current or reactive-power limits;
+* Voltage results come from a positive-sequence simulation with one-cycle steps. They do not
+  show switching or other fast transient overvoltages, transformer saturation, tap changers,
+  capacitor or reactor switching, or equipment tripping on high voltage.
+* The 600 MW load is modeled at unity power factor; a load that also draws reactive power
+  would raise voltage more when it trips.
+* Battery energy uses usable capacity and ignores losses, temperature and power limits near
+  full or empty. Holding the end-of-run power is an assumption: in practice other resources
+  take over and the need changes with time.
+* The FFR battery is idealized: no current or reactive-power limits;
   it acts on the center-of-inertia frequency, not a local measurement.
-* The storage battery uses generic models with illustrative parameters; no state of
-  charge, inertia or grid-forming control, and no voltage control (constant reactive
+* The storage battery uses generic models with illustrative parameters; no
+  inertia or grid-forming control, and no voltage control (constant reactive
   power).
 * Generation loss of a chosen size is a load pickup at one bus, not a specific unit.
 * With many units replaced, large events can cause loss of synchronism or voltage
   problems near the event; these are reported (flag or watch) rather than hidden.
   Some extreme cases do not solve numerically and are listed in the report.
-* COI frequency hides local frequency differences in the first second.
+* Results use the COI frequency, which hides local differences in the first second. The local
+  RoCoF is an estimate that neglects resistances, line charging, loads and IBR controls.
 
 ## Dataset
 
@@ -360,13 +453,15 @@ support options in your browser, without installing anything.
 | Abbreviation | Meaning |
 |---|---|
 | COI | Center of inertia |
+| BESS | Battery energy storage system |
 | CSV | Comma-separated values |
+| ERCOT | Electric Reliability Council of Texas |
 | FFR | Fast frequency response: a fast, pre-set power change from a battery when frequency crosses a trigger (injection when it falls; charging when it rises, in two-way FFR) |
 | H | Inertia constant (seconds) |
 | IBR | Inverter-based resource |
 | IEEE | Institute of Electrical and Electronics Engineers |
 | ISO | Independent system operator |
-| MVA, MW, MW·s | Megavolt-ampere, megawatt, megawatt-second |
+| MVA, MW, MW·s, MWh | Megavolt-ampere, megawatt, megawatt-second, megawatt-hour (3,600 MW·s) |
 | NERC | North American Electric Reliability Corporation |
 | pu | Per unit |
 | RoCoF | Rate of change of frequency |
@@ -379,11 +474,11 @@ support options in your browser, without installing anything.
 If you use FreqResponse-Screen, please cite it, and the dataset if you use it:
 
 > Ibrahim, S. (2026). *FreqResponse-Screen: frequency response screening as
-> inverter-based resources replace synchronous generators* (Version 0.3.0) [Computer
+> inverter-based resources replace synchronous generators* (Version 0.4.0) [Computer
 > software]. Zenodo. https://doi.org/10.5281/zenodo.24898826
 
 > Ibrahim, S. (2026). *FreqResponse-Screen: frequency response scans of the IEEE
-> 39-bus system as inverter-based resources replace synchronous generators* (Version 1.1)
+> 39-bus system as inverter-based resources replace synchronous generators* (Version 1.2)
 > [Data set]. Zenodo. https://doi.org/10.5281/zenodo.25109331
 
 These DOIs always point to the latest version; each version also has its own DOI on its

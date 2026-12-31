@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.4.0
+
+Completes the load-trip screen: high bus voltage, battery energy, and support options side
+by side. Frequency results are the same as in 0.3.0. The overall result now also includes
+the voltage check, so some runs that were OK are now watch; the frequency result is listed
+separately.
+
+* **High bus voltage:** the highest voltage at any network bus after the event (bus, time,
+  rise from its pre-event value, time above the watch value) and at the end of the run, with
+  generic, changeable thresholds (`--v-peak-watch` 1.10, `--v-peak-flag` 1.20,
+  `--v-end-watch` 1.05, `--v-end-flag` 1.10 per unit). The end check counts only buses that
+  rose by more than 0.01 per unit, because many buses of this case start above 1.05. New
+  summary card, voltage chart, heat-map values, trend chart and a **Bus voltage** map mode.
+* **Battery energy and hold time** (`--battery-mwh`, `--battery-soc`, `--battery-hold`): how
+  long the battery can hold its end-of-run power with the room or energy it has. A separate
+  calculation: it does not change the frequency result. A battery that fills or empties
+  during the run is switched off from that moment, and one that is already full or empty gives no
+  support.
+* **Battery totals:** FFR + storage = total power, energy moved in the run and energy per
+  minute held, whenever a battery is on. The FFR power now shown includes the effect of bus
+  voltage (a 200 MW setting gave up to about 204 MW after a 600 MW load trip).
+* **Compare support view:** the main event under 2 to 4 support options, as overlaid traces
+  and a table (`--compare`, `--no-compare`; on by default, 4 more simulations).
+* **Local RoCoF:** the largest rate of change of frequency at any bus, from the frequency
+  divider formula, for information.
+* CSV: 17 new columns after the existing ones, and rows for the comparison.
+* Command builder: the new options, and the load-trip size warning now uses the case's own
+  limit (about 660 MW); 0.3.0 warned above 610 MW, a little below the limit the tool enforces.
+* Fixed: the line joining the points of the trend charts was missing in Print / PDF and on devices
+  set to reduced motion.
+* Fixed: the summary cards now follow the event selected in the open view and name it. Before, they
+  could keep showing an event selected earlier in Overview while a scan cell or unit trip was selected.
+* **Dataset version 1.2:** the same 700 simulations with voltage, local RoCoF and battery
+  energy columns.
+
+The high-voltage and battery-energy checks were suggested in LinkedIn discussions of the
+0.3.0 release. Thank you to everyone who joined in; ideas for the next version are welcome in
+[GitHub Discussions](https://github.com/ishaibu/freqresponse-screen/discussions).
+
 ## 0.3.0
 
 Two-way battery support. All new options are off by default, so default results are
